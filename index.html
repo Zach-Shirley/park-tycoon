@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a0c10">
+<title>Park Tycoon</title>
+<meta name="description" content="Build an amusement park: lay paths, place rides and stalls, keep guests happy and hit your goals.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+  <header id="hud">
+    <button id="btnMenu" class="hb" title="Menu" aria-label="Menu">☰</button>
+    <div class="stat money" id="stCash" title="Cash">$0</div>
+    <div class="stat" id="stGuests" title="Guests in park">👥 0</div>
+    <div class="stat" id="stRating" title="Park rating">⭐ 500</div>
+    <div class="spacer"></div>
+    <button id="btnPause" class="hb" title="Pause (Space)" aria-label="Pause">⏸</button>
+    <button id="btnSpeed" class="hb wide" title="Game speed" aria-label="Game speed">1×</button>
+    <button id="btnMute" class="hb" title="Sound" aria-label="Sound">🔊</button>
+  </header>
+  <div id="subhud">
+    <div id="stDate">Mar 1, Year 1</div>
+    <div id="goal"></div>
+  </div>
+  <div id="coach" class="hidden"></div>
+  <div id="toolchip" class="hidden"></div>
+  <aside id="panel" class="hidden"></aside>
+  <div id="drawer" class="hidden"></div>
+  <nav id="toolbar">
+    <button data-tool="path"><i>🛤️</i><span>Path</span></button>
+    <button data-tool="rides"><i>🎢</i><span>Rides</span></button>
+    <button data-tool="food"><i>🍔</i><span>Food</span></button>
+    <button data-tool="amenities"><i>🚻</i><span>Facilities</span></button>
+    <button data-tool="scenery"><i>🌳</i><span>Scenery</span></button>
+    <button data-tool="staff"><i>👷</i><span>Staff</span></button>
+    <button data-tool="research"><i>🔬</i><span>Research</span></button>
+    <button data-tool="park"><i>🏰</i><span>Park</span></button>
+    <button data-tool="bulldoze"><i>🚜</i><span>Remove</span></button>
+  </nav>
+  <div id="toasts"></div>
+  <div id="modal" class="hidden"><div class="card" id="modalCard"></div></div>
+  <div id="paused" class="hidden">PAUSED</div>
+</div>
+<script src="js/data.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

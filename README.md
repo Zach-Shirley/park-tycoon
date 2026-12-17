@@ -1,0 +1,21 @@
+# Park Tycoon
+
+An amusement park management sim for the browser. Lay paths, place rides, food stalls, restrooms, benches and scenery on a grid, and watch hundreds of guests walk the paths with their own needs: thrills, hunger, thirst, the toilet, tiredness and happiness. Set ticket prices and the entry fee, hire cleaners, mechanics and entertainers, deal with breakdowns, buy new rides from the research shop, and hit each scenario's goal before the deadline. There is also a sandbox.
+
+Play: https://zach-shirley.github.io/park-tycoon/
+
+- Six scenarios with goals ("X guests and rating Y by the end of year Z") plus a sandbox
+- 13 rides, 5 stalls, facilities, path items and 8 kinds of scenery, all drawn in code
+- Guests pathfind on the path network, queue, ride, eat, litter, get sick and go home
+- The park earns while you are away at half its usual net rate, for up to 8 hours
+- 25 achievements; saves in localStorage (keys start with `park-tycoon:`)
+
+No build step: open `index.html` through any static server.
+
+## Development
+
+- `node tools/serve.js` serves the folder on http://127.0.0.1:5397
+- `node tools/sim-player.js all` runs a simulated player through every scenario and reports how long each goal takes
+- `node tools/shot.js` and `node tools/ui.js` are headless browser smoke tests (Playwright, audio muted)
+
+All rights reserved; source is public to read.

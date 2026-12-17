@@ -1,0 +1,755 @@
+// Park Tycoon — app shell: loop, input, UI panels, saves.
+(function () {
+  'use strict';
+  const { DEFS, STAFF, CAMPAIGNS, SCENARIOS, ACHIEVEMENTS, MONTH_SECONDS } = PT_DATA;
+  const { Park, YEAR_SECONDS } = PT_SIM;
+  const { Renderer, THOUGHT_EMOJI } = PT_RENDER;
+  const A = PT_AUDIO;
+  const PFX = 'park-tycoon:';
+  const OFFLINE_CAP = 8 * 3600; // seconds
+  const OFFLINE_RATE = 0.5;
+
+  const $ = (s) => document.querySelector(s);
+  const canvas = $('#view');
+  const R = new Renderer(canvas);
+
+  // ---------- storage ----------
+  function load(key, def) { try { const v = localStorage.getItem(PFX + key); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+  function store(key, v) { try { localStorage.setItem(PFX + key, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  const meta = Object.assign({ v: 1, last: null, done: {}, ach: {}, muted: false, visitors: 0, tut: false, speed: 1 }, load('meta', {}));
+  function saveMeta() { store('meta', meta); }
+  A.setMuted(!!meta.muted);
+
+  // ---------- state ----------
+  let park = null;
+  let speed = meta.speed || 1;
+  let paused = false;
+  let tool = null; // {kind:'path'|'build'|'bulldoze', type}
+  let drawerCat = null;
+  let panel = null; // {kind, ref, tab}
+  let selected = null, selectedGuest = null, follow = false;
+  let ghost = null;
+  let lastSave = 0, lastHud = 0, lastPanel = 0, lastAch = 0;
+  let hiddenAt = 0;
+  let visitorsSeen = 0, repairsSeen = 0;
+
+  // ---------- formatting ----------
+  function fmt(n) {
+    const neg = n < 0; n = Math.abs(n);
+    let s;
+    if (n >= 1e12) s = (n / 1e12).toFixed(2) + 'T';
+    else if (n >= 1e9) s = (n / 1e9).toFixed(2) + 'B';
+    else if (n >= 1e6) s = (n / 1e6).toFixed(2) + 'M';
+    else s = Math.round(n).toLocaleString('en-US');
+    return (neg ? '-' : '') + s;
+  }
+  const money = (n) => (n < 0 ? '-$' : '$') + fmt(Math.abs(n));
+  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ---------- toasts ----------
+  function toast(msg, cls, ms) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + (cls || '');
+    el.innerHTML = msg;
+    $('#toasts').appendChild(el);
+    while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
+    setTimeout(() => el.remove(), ms || 2600);
+  }
+
+  // ---------- park lifecycle ----------
+  function savePark() {
+    if (!park) return;
+    const ok = store('save:' + park.scn.id, park.toSave());
+    meta.last = park.scn.id; saveMeta();
+    lastSave = performance.now();
+    return ok;
+  }
+  function startPark(id, fresh) {
+    if (park) savePark();
+    const saved = !fresh && load('save:' + id, null);
+    let offline = null;
+    if (saved) {
+      try {
+        park = Park.fromSave(saved);
+        const away = (Date.now() - (saved.savedAt || Date.now())) / 1000;
+        offline = applyOffline(away);
+      } catch (e) { console.error(e); park = new Park(id); toast('Old save could not be read; started fresh.'); }
+    } else {
+      park = new Park(id);
+    }
+    meta.last = id; saveMeta();
+    visitorsSeen = park.stats.visitors; repairsSeen = park.stats.repairs;
+    selected = null; selectedGuest = null; closePanel(); setTool(null); closeDrawer();
+    // camera: start near the entrance
+    R.resize();
+    R.cam.z = window.innerWidth < 640 ? 0.85 : 1.15;
+    R.cam.x = park.W / 2; R.cam.y = park.H - (R.vh / (R.cam.z * 32)) * 0.42;
+    clampCam();
+    hideModal();
+    updateHud(true);
+    if (offline) showOffline(offline);
+    else if (!saved) showIntro();
+    savePark();
+  }
+  function applyOffline(away) {
+    if (!park || away < 60) return null;
+    const secs = Math.min(away, OFFLINE_CAP);
+    const rate = Math.max(0, park.incomeRate);
+    const earned = Math.round(rate * secs * OFFLINE_RATE);
+    if (earned <= 0) return { away, secs, earned: 0 };
+    park.cash += earned;
+    park.fin.entry += earned; // shows up in this month's income
+    return { away, secs, earned };
+  }
+  function showOffline(o) {
+    const h = (s) => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : Math.round(s / 60) + ' min';
+    showModal(`<h2>Welcome back!</h2>
+      <p>You were away for <b>${h(o.away)}</b>${o.away > OFFLINE_CAP ? ' (counted up to 8 h)' : ''}.</p>
+      <p>${o.earned > 0 ? `Your park kept a skeleton crew running and earned <b class="pos">${money(o.earned)}</b> (half your usual net rate).` : 'Your park was not making a profit, so nothing was earned while you were away.'}</p>
+      <p class="muted">The calendar waits for you: guests, goals and breakdowns only move while you play.</p>
+      <button class="bigplay" data-act="closeModal">Back to the park</button>`);
+  }
+  function showIntro() {
+    const s = park.scn;
+    showModal(`<h2>${esc(s.name)}</h2><p>${esc(s.blurb)}</p>
+      ${s.sandbox ? '<p>No goals. Build whatever you like.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests in the park and a rating of ${s.goalRating}, both at once, by <b>${park.deadlineText()}</b>.</p>`}
+      <p class="muted">Starting cash ${money(park.cash)}. Guests arrive at the gate at the bottom of the map.</p>
+      <button class="bigplay" data-act="closeModal">Open the gates</button>`);
+  }
+
+  // ---------- modal ----------
+  function showModal(html) { $('#modalCard').innerHTML = html; $('#modal').classList.remove('hidden'); }
+  function hideModal() { $('#modal').classList.add('hidden'); }
+  function scenarioUnlocked(i) { return SCENARIOS[i].sandbox || i < 2 || meta.done[SCENARIOS[i - 1].id]; }
+  function showTitle() {
+    const last = meta.last;
+    const rows = SCENARIOS.map((s, i) => {
+      const un = scenarioUnlocked(i);
+      const has = !!load('save:' + s.id, null);
+      const st = meta.done[s.id] ? '<span class="st pos">✓ Done</span>' : (has ? '<span class="st">In progress</span>' : (un ? '<span class="st">New</span>' : '<span class="st">🔒</span>'));
+      return `<div class="scn ${un ? '' : 'locked'}" data-act="${un ? 'pick' : 'lockedScn'}" data-id="${s.id}">
+        <div class="t">${esc(s.name)}</div>${st}
+        <div class="d">${s.sandbox ? 'No goals, $1M' : `${s.goalGuests} guests · rating ${s.goalRating} · ${s.years} yr`} — ${esc(s.blurb)}</div>
+      </div>`;
+    }).join('');
+    const got = Object.keys(meta.ach).length;
+    showModal(`<h1>Park Tycoon</h1>
+      <p>Lay paths, build rides and stalls, hire staff and keep the crowds smiling.</p>
+      <button class="bigplay" data-act="play">${last && load('save:' + last, null) ? '▶ Continue ' + esc(SCENARIOS.find(s => s.id === last).name) : '▶ Play'}</button>
+      <h2 style="margin-top:14px">Scenarios</h2>${rows}
+      <div class="btns" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn" data-act="achievements">🏆 Achievements ${got}/${ACHIEVEMENTS.length}</button>
+        ${park ? '<button class="btn" data-act="closeModal">Back to park</button>' : ''}
+      </div>`);
+  }
+  function showScnMenu(id) {
+    const s = SCENARIOS.find(x => x.id === id);
+    const has = !!load('save:' + id, null);
+    if (!has) { startPark(id, true); return; }
+    showModal(`<h2>${esc(s.name)}</h2><p>${esc(s.blurb)}</p>
+      <button class="bigplay" data-act="cont" data-id="${id}">▶ Continue</button>
+      <button class="btn" data-act="restart" data-id="${id}">Restart from scratch</button>
+      <button class="btn" data-act="title">Back</button>`);
+  }
+  function showAchievements() {
+    const rows = ACHIEVEMENTS.map(a => `<div class="ach ${meta.ach[a.id] ? '' : 'lock'}"><span>${meta.ach[a.id] ? '🏆' : '🔒'}</span><span><b>${esc(a.name)}</b><div>${esc(a.desc)}</div></span></div>`).join('');
+    showModal(`<h2>Achievements ${Object.keys(meta.ach).length}/${ACHIEVEMENTS.length}</h2>${rows}<div style="margin-top:12px"><button class="btn pri" data-act="title">Back</button></div>`);
+  }
+  $('#modal').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-act]');
+    if (!t) return;
+    A.unlock(); A.play('click');
+    const act = t.dataset.act, id = t.dataset.id;
+    if (act === 'closeModal') hideModal();
+    else if (act === 'play') { const last = meta.last; if (last && load('save:' + last, null)) startPark(last); else startPark('s1', true); }
+    else if (act === 'pick') showScnMenu(id);
+    else if (act === 'cont') startPark(id);
+    else if (act === 'restart') { if (confirm('Restart this scenario? Your progress in it will be lost.')) { localStorage.removeItem(PFX + 'save:' + id); startPark(id, true); } }
+    else if (act === 'title') showTitle();
+    else if (act === 'achievements') showAchievements();
+    else if (act === 'lockedScn') toast('Finish the previous scenario to unlock this one.');
+  });
+
+  // ---------- HUD ----------
+  function updateHud(force) {
+    if (!park) return;
+    const cash = $('#stCash');
+    cash.textContent = money(park.cash);
+    cash.classList.toggle('neg', park.cash < 0);
+    $('#stGuests').textContent = '👥 ' + fmt(park.guests.length);
+    $('#stRating').textContent = '⭐ ' + Math.round(park.rating);
+    $('#stDate').textContent = `${park.monthName} ${park.day}, Year ${park.year}`;
+    const s = park.scn, g = $('#goal');
+    if (s.sandbox) { g.textContent = '🏖️ Sandbox'; g.className = ''; }
+    else {
+      const gp = Math.min(1, park.guests.length / s.goalGuests), rp = Math.min(1, park.rating / s.goalRating);
+      const left = s.years * YEAR_SECONDS - park.t;
+      const monthsLeft = Math.max(0, Math.ceil(left / MONTH_SECONDS));
+      g.className = park.completed ? 'won' : (park.failed ? 'lost' : '');
+      g.innerHTML = park.completed ? '🏆 Goal complete!' :
+        `🎯 👥${park.guests.length}/${s.goalGuests}<span class="bar"><i style="width:${gp * 100}%"></i></span> ⭐${Math.round(park.rating)}/${s.goalRating}<span class="bar"><i style="width:${rp * 100}%"></i></span>${park.failed ? 'Deadline passed' : monthsLeft + ' mo left'}`;
+    }
+    $('#btnPause').classList.toggle('on', paused);
+    $('#btnPause').textContent = paused ? '▶' : '⏸';
+    $('#btnSpeed').textContent = speed + '×';
+    $('#btnMute').textContent = meta.muted ? '🔇' : '🔊';
+    $('#paused').classList.toggle('hidden', !paused);
+  }
+  $('#btnPause').onclick = () => { A.unlock(); paused = !paused; A.play('click'); updateHud(); };
+  $('#btnSpeed').onclick = () => { A.unlock(); speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; paused = false; meta.speed = speed; saveMeta(); A.play('click'); updateHud(); };
+  $('#btnMute').onclick = () => { meta.muted = !meta.muted; A.setMuted(meta.muted); saveMeta(); A.unlock(); A.play('click'); updateHud(); };
+  $('#btnMenu').onclick = () => { A.unlock(); A.play('click'); savePark(); showTitle(); };
+  $('#goal').onclick = () => openPanel('park', null, 'overview');
+
+  // ---------- toolbar & drawer ----------
+  const CATS = {
+    rides: () => Object.keys(DEFS).filter(k => DEFS[k].cat === 'ride'),
+    food: () => Object.keys(DEFS).filter(k => ['food', 'drink', 'shop'].includes(DEFS[k].cat)),
+    amenities: () => ['toilets', 'aid', 'bench', 'bin', 'lamp'],
+    scenery: () => Object.keys(DEFS).filter(k => DEFS[k].cat === 'scenery'),
+  };
+  const thumbCache = {};
+  function thumb(type) { if (!thumbCache[type]) thumbCache[type] = R.thumb(type, 60); return thumbCache[type].cloneNode ? cloneCanvas(thumbCache[type]) : thumbCache[type]; }
+  function cloneCanvas(src) { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.style.width = src.style.width; c.style.height = src.style.height; c.getContext('2d').drawImage(src, 0, 0); return c; }
+  function openDrawer(cat) {
+    drawerCat = cat;
+    const d = $('#drawer');
+    d.innerHTML = '';
+    for (const type of CATS[cat]()) {
+      const def = DEFS[type];
+      const un = park.unlocked.has(type);
+      const el = document.createElement('button');
+      el.className = 'card-item' + (un ? '' : ' locked') + (un && park.cash < def.cost ? ' poor' : '') + (tool && tool.type === type ? ' sel' : '');
+      el.dataset.type = type;
+      el.appendChild(thumb(type));
+      const info = def.cat === 'ride' ? `<span class="ex">Thrill ${def.exc.toFixed(1)} · Int ${def.int.toFixed(1)}</span>` : `<span class="ex">${esc(def.desc.split('.')[0])}</span>`;
+      el.insertAdjacentHTML('beforeend', `<span class="nm">${esc(def.name)}</span>${info}<span class="cost">${un ? money(def.cost) : '🔬 ' + money(def.research)}</span>`);
+      el.title = def.desc;
+      d.appendChild(el);
+    }
+    d.classList.remove('hidden');
+    markToolbar();
+  }
+  function closeDrawer() { drawerCat = null; $('#drawer').classList.add('hidden'); markToolbar(); }
+  $('#drawer').addEventListener('click', (e) => {
+    const el = e.target.closest('.card-item'); if (!el) return;
+    A.unlock();
+    const type = el.dataset.type;
+    if (!park.unlocked.has(type)) { A.play('error'); toast(`${DEFS[type].name} must be bought in 🔬 Research first (${money(DEFS[type].research)}).`); openPanel('research'); return; }
+    A.play('click');
+    setTool({ kind: 'build', type });
+    closeDrawer();
+  });
+  function markToolbar() {
+    for (const b of document.querySelectorAll('#toolbar button')) {
+      const t = b.dataset.tool;
+      const on = (drawerCat === t) || (tool && tool.kind === 'path' && t === 'path') || (tool && tool.kind === 'bulldoze' && t === 'bulldoze') || (panel && panel.kind === t);
+      b.classList.toggle('on', !!on);
+    }
+  }
+  $('#toolbar').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || !park) return;
+    A.unlock(); A.play('click');
+    const t = b.dataset.tool;
+    if (t === 'path') { if (tool && tool.kind === 'path') setTool(null); else { setTool({ kind: 'path' }); closeDrawer(); } return; }
+    if (t === 'bulldoze') { if (tool && tool.kind === 'bulldoze') setTool(null); else { setTool({ kind: 'bulldoze' }); closeDrawer(); } return; }
+    if (CATS[t]) { if (drawerCat === t) closeDrawer(); else { closePanel(); openDrawer(t); } return; }
+    closeDrawer();
+    if (panel && panel.kind === t) closePanel(); else openPanel(t, null, t === 'park' ? 'overview' : null);
+  });
+  function setTool(t) {
+    tool = t; ghost = null;
+    canvas.classList.toggle('build', !!t);
+    const chip = $('#toolchip');
+    if (!t) chip.classList.add('hidden');
+    else {
+      let label = '';
+      if (t.kind === 'path') label = '🛤️ Paths: drag to lay · $12 a tile, bridges $40';
+      else if (t.kind === 'bulldoze') label = '🚜 Remove: tap or drag';
+      else { const d = DEFS[t.type]; label = `${esc(d.name)} · ${money(d.cost)}` + (d.cat === 'pathitem' ? ' · place on a path' : (d.cat === 'scenery' ? ' · drag to plant' : ' · entrance faces the path')); }
+      chip.innerHTML = `<span>${label}</span><button data-act="done">Done</button>`;
+      chip.classList.remove('hidden');
+    }
+    markToolbar();
+  }
+  $('#toolchip').addEventListener('click', (e) => { if (e.target.closest('[data-act=done]')) { A.play('click'); setTool(null); } });
+
+  // ---------- panels ----------
+  function openPanel(kind, ref, tab) {
+    panel = { kind, ref, tab: tab || (panel && panel.kind === kind ? panel.tab : null) };
+    if (kind !== 'guest') selectedGuest = null;
+    if (kind !== 'building') selected = null;
+    renderPanel();
+    $('#panel').classList.remove('hidden');
+    markToolbar();
+  }
+  function closePanel() { panel = null; selected = null; selectedGuest = null; follow = false; $('#panel').classList.add('hidden'); markToolbar(); }
+  function bar(v, col) { return `<span class="bar"><i style="width:${Math.max(0, Math.min(100, v))}%;background:${col}"></i></span>`; }
+  function needRow(label, v, col) { return `<div class="need"><span>${label}</span>${bar(v, col)}<span>${Math.round(v)}</span></div>`; }
+  function renderPanel() {
+    if (!panel || !park) return;
+    const el = $('#panel');
+    let h = '<button class="x" data-act="close">✕</button>';
+    const p = park;
+    if (panel.kind === 'building') {
+      const b = panel.ref;
+      if (!p.buildings.has(b.id)) { closePanel(); return; }
+      const d = DEFS[b.type];
+      const status = b.broken ? '<span class="tag bad">Broken down</span>' : !b.open ? '<span class="tag warn">Closed</span>' : !b.connected ? '<span class="tag bad">No path</span>' : (d.cat === 'ride' ? (b.phase === 'run' ? '<span class="tag">Running</span>' : '<span class="tag">Loading</span>') : '<span class="tag">Open</span>');
+      h += `<h3>${esc(d.name)} ${status}</h3>`;
+      if (d.cat === 'scenery') {
+        h += `<p class="muted">${esc(d.desc)} Beauty +${d.beauty} nearby.</p><div class="btns"><button class="btn" data-act="demolish">${b.natural ? 'Clear ($10)' : 'Remove'}</button></div>`;
+      } else {
+        if (!b.connected) h += `<p class="muted">⚠️ Guests can't reach this. Lay a path from the park to the tile in front of it (the bottom side works best).</p>`;
+        if (d.cat !== 'aid') {
+          const val = d.cat === 'ride' ? p.rideValue(b) : p.stallValue(b);
+          h += `<div class="row"><span>${d.cat === 'ride' ? 'Ticket price' : 'Price'}</span><div class="stepper"><button data-act="price-">−</button><b>${money(b.price)}</b><button data-act="price+">+</button></div></div>`;
+          h += `<div class="muted">Guests think it's worth about <b>${money(Math.round(val * 10) / 10)}</b>. ${b.price > val * 1.4 ? '<span class="neg">Most will refuse at this price.</span>' : b.price > val ? 'Some will grumble.' : 'Good value.'}</div>`;
+        }
+        if (d.cat === 'ride') {
+          const ex = p.effExc(b);
+          h += `<div class="need"><span>Excitement</span>${bar(ex * 10, '#ffb347')}<span>${ex.toFixed(1)}</span></div>`;
+          h += `<div class="need"><span>Intensity</span>${bar(d.int * 10, '#ff6b8b')}<span>${d.int.toFixed(1)}</span></div>`;
+          const age = (p.t - b.built) / YEAR_SECONDS;
+          const insp = (p.t - b.lastInspect) / MONTH_SECONDS;
+          h += `<div class="grid"><div><span>Queue</span><b>${b.queue.length}</b></div><div><span>Riding</span><b>${b.riders.length}/${d.cap}</b></div>
+            <div><span>Riders this mo</span><b>${b.monthRiders}</b></div><div><span>Last month</span><b>${b.lastMonthRiders || 0}</b></div>
+            <div><span>Income total</span><b>${money(b.totalIncome)}</b></div><div><span>Upkeep</span><b>${money(d.upkeep)}/mo</b></div>
+            <div><span>Age</span><b>${age.toFixed(1)} yr</b></div><div><span>Inspected</span><b>${insp < 0.1 ? 'just now' : insp.toFixed(1) + ' mo ago'}</b></div></div>`;
+          if (b.excBonus > 0.05) h += `<div class="muted">🌸 Scenery nearby adds ${Math.round(b.excBonus * 15)}% excitement.</div>`;
+        } else {
+          h += `<div class="grid"><div><span>Queue</span><b>${b.queue.length}</b></div><div><span>Served this mo</span><b>${b.monthRiders}</b></div>
+            <div><span>Income total</span><b>${money(b.totalIncome)}</b></div><div><span>Upkeep</span><b>${money(d.upkeep)}/mo</b></div></div>`;
+        }
+        h += `<div class="btns">`;
+        h += `<button class="btn" data-act="toggle">${b.open ? 'Close' : 'Open'}</button>`;
+        if (b.broken) h += `<button class="btn gold" data-act="repair">Repair now ${money(p.repairCost(b))}</button>`;
+        h += `<button class="btn" data-act="demolish">Demolish +${money(Math.floor(d.cost * 0.5))}</button></div>`;
+        if (b.broken && !p.staff.some(s => s.kind === 'mechanic')) h += `<p class="muted">Hire a mechanic (👷 Staff) and breakdowns get fixed for free.</p>`;
+      }
+    } else if (panel.kind === 'guest') {
+      const g = panel.ref;
+      if (g.gone || !p.guests.includes(g)) { h += '<h3>Guest left</h3><p class="muted">They went home.</p>'; el.innerHTML = h; return; }
+      const mood = g.happy > 75 ? '😄' : g.happy > 50 ? '🙂' : g.happy > 30 ? '😐' : '😠';
+      let doing = 'Walking around';
+      if (g.state === 'queue') { const b = [...p.buildings.values()].find(b => b.queue.includes(g)); doing = 'Queuing for ' + (b ? DEFS[b.type].name : 'a ride'); }
+      else if (g.state === 'ride') doing = 'On a ride';
+      else if (g.state === 'sit') doing = 'Resting on a bench';
+      else if (g.state === 'sick') doing = 'Feeling sick';
+      else if (g.goal > 0) { const b = p.buildings.get(g.goal); doing = 'Heading to ' + (b ? DEFS[b.type].name : '…'); }
+      else if (g.goal === -2) doing = 'Heading home';
+      else if (g.goal === -3) doing = 'Looking for a bench';
+      h += `<h3>${mood} ${esc(g.name)}</h3><div class="muted">${doing}${g.thought && g.thoughtT > 0 ? ' · ' + (THOUGHT_EMOJI[g.thought] || '') + ' ' + thoughtText(g.thought) : ''}</div>`;
+      h += needRow('Happiness', g.happy, '#6be38b') + needRow('Hunger', g.hunger, '#ffb347') + needRow('Thirst', g.thirst, '#5ec8ff') + needRow('Toilet', g.toilet, '#c9a2ff') + needRow('Energy', g.energy, '#ffe066') + needRow('Wants thrills', g.thrill, '#ff6b8b');
+      h += `<div class="grid"><div><span>Cash</span><b>${money(g.cash)}</b></div><div><span>Spent</span><b>${money(g.spent)}</b></div><div><span>Rides</span><b>${g.ridesTaken}</b></div><div><span>Max thrill</span><b>${g.tolMax.toFixed(1)}</b></div></div>`;
+      h += `<div class="btns"><button class="btn ${follow ? 'pri' : ''}" data-act="follow">${follow ? 'Following' : 'Follow'}</button></div>`;
+    } else if (panel.kind === 'staffmember') {
+      const s = panel.ref;
+      h += `<h3>${esc(s.name)} <span class="tag">${STAFF[s.kind].name}</span></h3><p class="muted">${STAFF[s.kind].desc}</p><div class="grid"><div><span>Jobs done</span><b>${s.worked}</b></div><div><span>Wage</span><b>${money(STAFF[s.kind].wage)}/mo</b></div></div><div class="btns"><button class="btn" data-act="fireThis">Fire</button></div>`;
+    } else if (panel.kind === 'staff') {
+      h += `<h3>👷 Staff</h3><p class="muted">Staff walk the paths on their own. Wages are paid monthly.</p>`;
+      for (const k in STAFF) {
+        const s = STAFF[k], n = p.staff.filter(x => x.kind === k).length, un = p.unlocked.has('staff:' + k);
+        h += `<div class="ritem ${un ? '' : 'owned'}"><span style="font-size:26px;text-align:center">${{ cleaner: '🧹', mechanic: '🔧', entertainer: '🐻' }[k]}</span><span><span class="nm">${s.name}s: ${n}</span><div class="ds">${s.desc} Hire ${money(s.hire)}, ${money(s.wage)}/mo.</div></span>
+          <span style="display:flex;flex-direction:column;gap:4px">${un ? `<button class="btn pri" data-act="hire" data-k="${k}">Hire</button><button class="btn" data-act="fire" data-k="${k}" ${n ? '' : 'disabled'}>Fire</button>` : `<button class="btn" data-act="gotoResearch">🔬 ${money(s.research)}</button>`}</span></div>`;
+      }
+      const litter = p.litterCount, broken = p.rides.filter(b => b.broken).length;
+      h += `<p class="muted" style="margin-top:8px">Litter on paths: <b>${litter}</b> · Broken rides: <b>${broken}</b></p>`;
+    } else if (panel.kind === 'research') {
+      h += `<h3>🔬 Research shop</h3><p class="muted">Buy new rides, stalls, scenery and park services. Everything bought stays unlocked in this park.</p><div class="rlist">`;
+      for (const r of p.researchList()) {
+        const icon = DEFS[r.key] ? '' : `<span style="font-size:26px;text-align:center">${r.cat === 'staff' ? '🐻' : '⚙️'}</span>`;
+        h += `<div class="ritem ${r.owned ? 'owned' : ''}">${DEFS[r.key] ? `<span data-thumb="${r.key}"></span>` : icon}<span><span class="nm">${esc(r.name)}</span><div class="ds">${esc(r.desc)}${DEFS[r.key] && DEFS[r.key].cat === 'ride' ? ` Thrill ${DEFS[r.key].exc}, build ${money(DEFS[r.key].cost)}.` : ''}</div></span>
+          ${r.owned ? '<b class="pos">✓</b>' : `<button class="btn ${p.cash >= r.cost ? 'pri' : ''}" data-act="buy" data-k="${r.key}">${money(r.cost)}</button>`}</div>`;
+      }
+      h += '</div>';
+    } else if (panel.kind === 'park') {
+      const tab = panel.tab || 'overview';
+      h += `<h3>🏰 ${esc(p.scn.name)}</h3><div class="tabs">${['overview', 'money', 'marketing', 'awards'].map(t => `<button class="${t === tab ? 'on' : ''}" data-act="tab" data-t="${t}">${{ overview: 'Overview', money: 'Finances', marketing: 'Marketing', awards: 'Awards' }[t]}</button>`).join('')}</div>`;
+      if (tab === 'overview') {
+        const s = p.scn;
+        h += s.sandbox ? '<p class="muted">Sandbox: no goal.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests and rating ${s.goalRating} by ${p.deadlineText()}. ${p.completed ? '<b class="pos">Complete!</b>' : p.failed ? '<b class="neg">Deadline passed, keep going for fun.</b>' : ''}</p>`;
+        h += `<div class="row"><span>Entry fee</span><div class="stepper"><button data-act="fee-">−</button><b>${money(p.entryFee)}</b><button data-act="fee+">+</button></div></div>`;
+        const fair = 8 + p.parkValue() * 0.5;
+        h += `<div class="muted">Visitors find about <b>${money(Math.round(fair))}</b> fair for this park. ${p.entryFee > fair ? '<span class="neg">Fewer people will come.</span>' : ''} A high entry fee also makes guests stingier at rides.</div>`;
+        h += `<div class="grid"><div><span>Guests</span><b>${p.guests.length}</b></div><div><span>Want to visit</span><b>${Math.round(p.targetGuests)}</b></div>
+          <div><span>Avg happiness</span><b>${Math.round(p.avgHappy)}</b></div><div><span>Rating</span><b>${Math.round(p.rating)}</b></div>
+          <div><span>Rides open</span><b>${p.rides.filter(b => b.open && b.connected).length}</b></div><div><span>Park value</span><b>${p.parkValue().toFixed(0)}</b></div>
+          <div><span>Visitors ever</span><b>${fmt(p.stats.visitors)}</b></div><div><span>Litter</span><b>${p.litterCount}</b></div></div>`;
+        const th = Object.entries(Object.keys(p.thoughts).length > 2 ? mergeCounts(p.thoughts, p.lastThoughts) : p.lastThoughts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+        h += `<div class="muted" style="margin-top:6px">What guests are thinking:</div><div class="thoughts">${th.map(([k, n]) => `<span>${THOUGHT_EMOJI[k] || ''} ${thoughtText(k)} ×${n}</span>`).join('') || '<span>Nothing yet</span>'}</div>`;
+        h += `<p class="muted">Rating rises with happy guests and more rides; litter, broken rides and sick guests drag it down. More rides and a better rating bring more visitors.</p>`;
+      } else if (tab === 'money') {
+        const cur = p.fin, last = p.history[p.history.length - 1];
+        const rowsI = [['entry', 'Entry fees'], ['rides', 'Ride tickets'], ['food', 'Food & drink'], ['shops', 'Souvenirs']];
+        const rowsE = [['build', 'Construction'], ['wages', 'Staff'], ['upkeep', 'Upkeep & repairs'], ['research', 'Research'], ['marketing', 'Marketing'], ['interest', 'Loan interest']];
+        const col = (f, k) => f ? money(f[k] || 0) : '—';
+        const tot = (f, keys) => f ? keys.reduce((s, [k]) => s + (f[k] || 0), 0) : 0;
+        h += `<table class="fin"><tr><td></td><td><b>This month</b></td><td><b>Last month</b></td></tr>`;
+        for (const [k, n] of rowsI) h += `<tr><td>${n}</td><td class="pos">${col(cur, k)}</td><td class="pos">${col(last, k)}</td></tr>`;
+        for (const [k, n] of rowsE) h += `<tr><td>${n}</td><td class="neg">${col(cur, k)}</td><td class="neg">${col(last, k)}</td></tr>`;
+        const net = (f) => f ? tot(f, rowsI) - tot(f, rowsE) : 0;
+        h += `<tr class="tot"><td>Profit</td><td class="${net(cur) >= 0 ? 'pos' : 'neg'}">${money(net(cur))}</td><td class="${net(last) >= 0 ? 'pos' : 'neg'}">${last ? money(net(last)) : '—'}</td></tr></table>`;
+        h += `<p class="muted">Staff wages and upkeep are charged at the end of each month.</p>`;
+        h += `<div class="row"><span>Loan</span><b>${money(p.loan)} / ${money(p.maxLoan())}</b></div><div class="muted">1% interest a month. The limit grows each year.</div>
+          <div class="btns"><button class="btn" data-act="borrow">Borrow $5,000</button><button class="btn" data-act="repay" ${p.loan ? '' : 'disabled'}>Repay $5,000</button></div>`;
+      } else if (tab === 'marketing') {
+        const active = p.t < p.campaign.until;
+        h += active ? `<p>📣 Campaign running: ${Math.ceil((p.campaign.until - p.t) / MONTH_SECONDS)} month(s) left, +${Math.round(p.campaign.boost * 100)}% visitors.</p>` : '<p class="muted">No campaign running.</p>';
+        for (const k in CAMPAIGNS) { const c = CAMPAIGNS[k]; h += `<div class="ritem"><span style="font-size:24px;text-align:center">${{ flyers: '📄', radio: '📻', tv: '📺' }[k]}</span><span><span class="nm">${c.name}</span><div class="ds">${c.desc}</div></span><button class="btn ${p.cash >= c.cost ? 'pri' : ''}" data-act="campaign" data-k="${k}">${money(c.cost)}</button></div>`; }
+        h += `<p class="muted">Marketing brings people to the gate, but only a good park keeps them.</p>`;
+      } else if (tab === 'awards') {
+        h += ACHIEVEMENTS.map(a => `<div class="ach ${meta.ach[a.id] ? '' : 'lock'}"><span>${meta.ach[a.id] ? '🏆' : '🔒'}</span><span><b>${esc(a.name)}</b><div>${esc(a.desc)}</div></span></div>`).join('');
+      }
+      h += `<div class="btns" style="margin-top:12px"><button class="btn" data-act="menu">Scenarios & menu</button></div>`;
+    }
+    el.innerHTML = h;
+    for (const t of el.querySelectorAll('[data-thumb]')) t.appendChild(R.thumb(t.dataset.thumb, 44));
+  }
+  function mergeCounts(a, b) { const o = Object.assign({}, b); for (const k in a) o[k] = (o[k] || 0) + a[k]; return o; }
+  const THOUGHT_TEXT = { hungry: "I'm hungry", thirsty: "I'm thirsty", toilet: 'Need a restroom', tired: "I'm tired", wow: 'That was amazing!', happy: 'Having fun', sick: 'I feel sick', woozy: 'So dizzy', pricey: 'Too expensive', queue: 'Queue too long', broken: 'Ride broke down', litter: 'So much litter', angry: "I'm going home", bored: 'Nothing to do', pretty: 'What a pretty park', broke: 'Out of money', yum: 'Tasty!', relief: 'Phew', rested: 'Feeling better', crowded: 'Too crowded', scared: 'Rides look too scary', lost: "I'm lost" };
+  function thoughtText(k) { return THOUGHT_TEXT[k] || k; }
+
+  $('#panel').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-act]'); if (!t || !park) return;
+    A.unlock();
+    const act = t.dataset.act, k = t.dataset.k;
+    const p = park;
+    let res = null;
+    const b = panel && panel.kind === 'building' ? panel.ref : null;
+    switch (act) {
+      case 'close': closePanel(); A.play('click'); return;
+      case 'price-': b.price = Math.max(0, Math.round((b.price - (b.price > 20 ? 1 : 0.5)) * 2) / 2); break;
+      case 'price+': b.price = Math.min(99, Math.round((b.price + (b.price >= 20 ? 1 : 0.5)) * 2) / 2); break;
+      case 'toggle': b.open = !b.open; break;
+      case 'repair': res = p.callRepair(b); break;
+      case 'demolish': {
+        const d = DEFS[b.type];
+        if (d.cat !== 'scenery' && !confirm(`Demolish ${d.name}? You get ${money(Math.floor(d.cost * 0.5))} back.`)) return;
+        const r = p.bulldoze(b.x, b.y);
+        if (!r) res = 'cash'; else { A.play('remove'); closePanel(); return; }
+        break;
+      }
+      case 'follow': follow = !follow; break;
+      case 'hire': res = p.hire(k); if (res === 'ok') toast(`${STAFF[k].name} hired. They start at the gate.`, 'good'); break;
+      case 'fire': p.fire(k); break;
+      case 'fireThis': { const i = p.staff.indexOf(panel.ref); if (i >= 0) p.staff.splice(i, 1); closePanel(); return; }
+      case 'gotoResearch': openPanel('research'); return;
+      case 'buy': res = p.buyResearch(k); if (res === 'ok') { A.play('buy'); toast(`Unlocked: ${esc(researchName(k))}`, 'good'); if (drawerCat) openDrawer(drawerCat); } break;
+      case 'tab': panel.tab = t.dataset.t; break;
+      case 'fee-': p.entryFee = Math.max(0, p.entryFee - 1); break;
+      case 'fee+': p.entryFee = Math.min(200, p.entryFee + 1); break;
+      case 'borrow': res = p.borrow(5000); if (res === 'max') toast('Loan limit reached for this year.'); break;
+      case 'repay': res = p.repay(5000); break;
+      case 'campaign': res = p.runCampaign(k); if (res === 'ok') toast(`📣 ${CAMPAIGNS[k].name} started.`, 'good'); break;
+      case 'menu': savePark(); showTitle(); return;
+    }
+    if (res === 'cash') { A.play('error'); toast('Not enough cash.'); } else if (act !== 'buy') A.play('click');
+    renderPanel(); updateHud();
+  });
+  function researchName(k) { const r = park.researchList().find(x => x.key === k); return r ? r.name : k; }
+
+  // ---------- camera & input ----------
+  function clampCam() {
+    if (!park) return;
+    const z = R.cam.z;
+    const hw = R.vw / (z * 32) / 2, hh = R.vh / (z * 32) / 2;
+    const m = 3;
+    R.cam.x = hw * 2 > park.W + m * 2 ? park.W / 2 : Math.max(hw - m, Math.min(park.W + m - hw, R.cam.x));
+    R.cam.y = hh * 2 > park.H + m * 2 ? park.H / 2 : Math.max(hh - m, Math.min(park.H + m + 2 - hh, R.cam.y));
+  }
+  function zoomAt(sx, sy, f) {
+    const [wx, wy] = R.screenToWorld(sx, sy);
+    R.cam.z = Math.max(0.35, Math.min(2.6, R.cam.z * f));
+    const [wx2, wy2] = R.screenToWorld(sx, sy);
+    R.cam.x += wx - wx2; R.cam.y += wy - wy2;
+    clampCam();
+  }
+  const pointers = new Map();
+  let gesture = null; // {mode:'pan'|'paint'|'place'|'pinch', ...}
+  function tileAt(sx, sy) { const [wx, wy] = R.screenToWorld(sx, sy); return [Math.floor(wx), Math.floor(wy), wx, wy]; }
+  function isPaintTool() { return tool && (tool.kind === 'path' || tool.kind === 'bulldoze' || (tool.kind === 'build' && (DEFS[tool.type].cat === 'scenery' && DEFS[tool.type].w === 1 || DEFS[tool.type].cat === 'pathitem'))); }
+  function updateGhost(sx, sy) {
+    if (!tool || !park) { ghost = null; return; }
+    const [tx, ty, wx, wy] = tileAt(sx, sy);
+    if (tool.kind === 'path') { ghost = { tiles: [{ x: tx, y: ty, ok: park.inB(tx, ty) && !park.path[park.idx(tx, ty)] && park.occ[park.idx(tx, ty)] < 0 && ty < park.H - 1 }] }; return; }
+    if (tool.kind === 'bulldoze') { ghost = { tiles: [{ x: tx, y: ty, ok: false }] }; return; }
+    const d = DEFS[tool.type];
+    const x = Math.floor(wx - d.w / 2 + 0.5), y = Math.floor(wy - d.h / 2 + 0.5);
+    const ok = park.canBuild(tool.type, x, y) === 'ok';
+    const tiles = [];
+    for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) tiles.push({ x: xx, y: yy, ok });
+    ghost = { type: tool.type, x, y, ok, tiles, show: true };
+  }
+  let lastPaint = null;
+  function paintAt(sx, sy) {
+    const [tx, ty] = tileAt(sx, sy);
+    const pts = [];
+    if (lastPaint) { // fill gaps along the drag
+      let [x0, y0] = lastPaint; const dx = Math.abs(tx - x0), dy = Math.abs(ty - y0);
+      const sxn = x0 < tx ? 1 : -1, syn = y0 < ty ? 1 : -1; let err = dx - dy;
+      while (!(x0 === tx && y0 === ty)) { const e2 = 2 * err; if (e2 > -dy) { err -= dy; x0 += sxn; } else { err += dx; y0 += syn; } pts.push([x0, y0]); }
+    } else pts.push([tx, ty]);
+    lastPaint = [tx, ty];
+    for (const [x, y] of pts) applyTool(x, y, true);
+  }
+  let paintErr = 0;
+  function applyTool(x, y, painting) {
+    const p = park;
+    if (!p.inB(x, y)) return;
+    let r;
+    if (tool.kind === 'path') { r = p.placePath(x, y); if (r === 'ok') A.play('path', 40); }
+    else if (tool.kind === 'bulldoze') { r = p.bulldoze(x, y); if (r) { A.play('remove', 80); if (selected && !p.buildings.has(selected.id)) closePanel(); } }
+    else {
+      const d = DEFS[tool.type];
+      const bx = painting ? x : x, by = y;
+      r = p.build(tool.type, bx, by);
+      if (r === 'ok') {
+        A.play('place', 50);
+        if (d.cat !== 'scenery' && d.cat !== 'pathitem') {
+          p.rebuildNetwork();
+          const b = p.buildings.get(p.occ[p.idx(bx, by)]);
+          if (b && !b.connected) toast('Built! Now connect its front to a path so guests can get in.');
+          else toast(`${d.name} open for business!`, 'good', 1500);
+        }
+      }
+    }
+    if (r === 'cash' && performance.now() - paintErr > 1200) { paintErr = performance.now(); A.play('error'); toast('Not enough cash. Borrow in 🏰 Park → Finances, or earn more first.'); }
+    else if (r === 'blocked' && !painting) { A.play('error'); toast("Can't build there."); }
+  }
+  function revealAbovePanel(wx, wy) {
+    if (window.innerWidth >= 640) return;
+    const [, sy] = R.worldToScreen(wx, wy);
+    if (sy < R.vh * 0.38) return;
+    R.cam.y += (sy - R.vh * 0.26) / (R.cam.z * 32); clampCam();
+  }
+  function pickAt(sx, sy) {
+    const p = park;
+    const [tx, ty, wx, wy] = tileAt(sx, sy);
+    // guests/staff first (small targets), within 0.55 tiles of their feet/body
+    let best = null, bd = 0.5;
+    for (const s of p.staff) { const d = Math.hypot(s.x - wx, s.y - 0.25 - wy); if (d < bd) { bd = d; best = ['staff', s]; } }
+    for (const g of p.guests) { if (g.state === 'ride') continue; const d = Math.hypot(g.x - wx, g.y - 0.25 - wy); if (d < bd) { bd = d; best = ['guest', g]; } }
+    if (best) {
+      A.play('click');
+      revealAbovePanel(best[1].x, best[1].y);
+      if (best[0] === 'guest') { selectedGuest = best[1]; follow = false; openPanel('guest', best[1]); selectedGuest = best[1]; }
+      else openPanel('staffmember', best[1]);
+      return;
+    }
+    if (p.inB(tx, ty) && p.occ[p.idx(tx, ty)] >= 0) {
+      const b = p.buildings.get(p.occ[p.idx(tx, ty)]);
+      if (DEFS[b.type].cat === 'scenery' && !b.natural) { /* fallthrough to show */ }
+      A.play('click');
+      openPanel('building', b); selected = b;
+      revealAbovePanel(b.x + b.w / 2, b.y + b.h / 2);
+      return;
+    }
+    closePanel();
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!park) return;
+    A.unlock();
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      gesture = { mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+      lastPaint = null;
+      return;
+    }
+    if (pointers.size > 2) return;
+    if (e.button === 1 || e.button === 2 || !tool) { gesture = { mode: 'pan', moved: 0, button: e.button }; return; }
+    if (isPaintTool()) { gesture = { mode: 'paint' }; lastPaint = null; paintAt(e.clientX, e.clientY); }
+    else { gesture = { mode: 'place', moved: 0 }; updateGhost(e.clientX, e.clientY); }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!park) return;
+    const pt = pointers.get(e.pointerId);
+    if (!pt) { if (e.pointerType === 'mouse') updateGhost(e.clientX, e.clientY); return; }
+    const dx = e.clientX - pt.x, dy = e.clientY - pt.y;
+    pt.x = e.clientX; pt.y = e.clientY;
+    if (!gesture) return;
+    if (gesture.mode === 'pinch' && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      R.cam.x -= (cx - gesture.cx) / (R.cam.z * 32); R.cam.y -= (cy - gesture.cy) / (R.cam.z * 32);
+      if (gesture.d > 0) zoomAt(cx, cy, d / gesture.d);
+      gesture.d = d; gesture.cx = cx; gesture.cy = cy; clampCam();
+    } else if (gesture.mode === 'pan') {
+      gesture.moved += Math.abs(dx) + Math.abs(dy);
+      R.cam.x -= dx / (R.cam.z * 32); R.cam.y -= dy / (R.cam.z * 32); clampCam();
+      if (gesture.moved > 6) follow = false;
+      if (e.pointerType === 'mouse') updateGhost(e.clientX, e.clientY);
+    } else if (gesture.mode === 'paint') { paintAt(e.clientX, e.clientY); updateGhost(e.clientX, e.clientY); }
+    else if (gesture.mode === 'place') { gesture.moved += Math.abs(dx) + Math.abs(dy); updateGhost(e.clientX, e.clientY); }
+  });
+  function endPointer(e) {
+    const pt = pointers.get(e.pointerId);
+    pointers.delete(e.pointerId);
+    if (!gesture || !pt) return;
+    if (gesture.mode === 'pinch') { if (pointers.size === 0) gesture = null; return; }
+    if (gesture.mode === 'pan' && gesture.moved < 8 && gesture.button === 0 && e.type === 'pointerup') pickAt(e.clientX, e.clientY);
+    if (gesture.mode === 'place' && e.type === 'pointerup' && tool && tool.kind === 'build') {
+      updateGhost(e.clientX, e.clientY);
+      if (ghost) {
+        const r = park.canBuild(tool.type, ghost.x, ghost.y);
+        if (r === 'ok') applyTool(ghost.x, ghost.y, false);
+        else if (r === 'cash') { A.play('error'); toast('Not enough cash.'); }
+        else { A.play('error'); toast("Can't build there: it needs clear grass."); }
+      }
+      if (e.pointerType !== 'mouse') ghost = null;
+    }
+    if (gesture.mode === 'paint') lastPaint = null;
+    gesture = null;
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !pointers.size) ghost = null; });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  const keys = new Set();
+  window.addEventListener('keydown', (e) => {
+    if (!park || !$('#modal').classList.contains('hidden')) return;
+    if (e.key === 'Escape') { if (tool) setTool(null); else if (drawerCat) closeDrawer(); else closePanel(); }
+    else if (e.key === ' ') { e.preventDefault(); paused = !paused; updateHud(); }
+    else if (e.key === '1' || e.key === '2' || e.key === '3') { speed = [1, 2, 4][+e.key - 1]; paused = false; meta.speed = speed; saveMeta(); updateHud(); }
+    else if (e.key === 'b' || e.key === 'B') setTool(tool && tool.kind === 'bulldoze' ? null : { kind: 'bulldoze' });
+    else if (e.key === 'p' || e.key === 'P') setTool(tool && tool.kind === 'path' ? null : { kind: 'path' });
+    else if (e.key === '+' || e.key === '=') zoomAt(R.vw / 2, R.vh / 2, 1.2);
+    else if (e.key === '-') zoomAt(R.vw / 2, R.vh / 2, 1 / 1.2);
+    keys.add(e.key.toLowerCase());
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('resize', () => { R.resize(); clampCam(); });
+
+  // ---------- achievements ----------
+  function unlockAch(id) {
+    if (meta.ach[id]) return;
+    meta.ach[id] = Date.now(); saveMeta();
+    const a = ACHIEVEMENTS.find(x => x.id === id);
+    A.play('ach');
+    toast(`🏆 <b>${esc(a.name)}</b> — ${esc(a.desc)}`, 'tach', 4000);
+  }
+  function checkAch() {
+    const p = park; if (!p) return;
+    const n = p.guests.length;
+    if (p.stats.rides > 0) unlockAch('firstride');
+    if (p.stats.served > 0) unlockAch('firstfood');
+    if (n >= 50) unlockAch('g50'); if (n >= 150) unlockAch('g150'); if (n >= 400) unlockAch('g400'); if (n >= 800) unlockAch('g800'); if (n >= 1200) unlockAch('g1200');
+    if (p.rating >= 700) unlockAch('r700'); if (p.rating >= 850) unlockAch('r850');
+    if (p.cash >= 50000 && !p.scn.sandbox) unlockAch('cash50k'); if (p.cash >= 500000 && !p.scn.sandbox) unlockAch('cash500k');
+    if (p.rides.filter(b => b.open).length >= 10) unlockAch('rides10');
+    if (p.rides.some(b => b.type === 'woodie' || b.type === 'looper')) unlockAch('coaster');
+    if (p.researchList().every(r => r.owned) && !p.scn.sandbox) unlockAch('allresearch');
+    if ((meta.repairs || 0) >= 25) unlockAch('repairs25');
+    if (p.staff.length >= 10) unlockAch('staff10');
+    if (n >= 200 && p.litterCount === 0) unlockAch('clean');
+    if (p.stats.scenery >= 100) unlockAch('scenery100');
+    const vis = meta.visitorsBase || 0;
+    if (vis >= 5000) unlockAch('visitors5k');
+    if (p.completed && !meta.done[p.scn.id]) { meta.done[p.scn.id] = true; saveMeta(); }
+    if (p.completed && /^s\d$/.test(p.scn.id)) unlockAch(p.scn.id);
+  }
+  function syncCounters() {
+    if (!park) return;
+    const dv = park.stats.visitors - visitorsSeen; if (dv > 0) { meta.visitorsBase = (meta.visitorsBase || 0) + dv; }
+    const dr = park.stats.repairs - repairsSeen; if (dr > 0) { meta.repairs = (meta.repairs || 0) + dr; }
+    visitorsSeen = park.stats.visitors; repairsSeen = park.stats.repairs;
+  }
+
+  // ---------- coach (first minutes) ----------
+  const COACH = [
+    { txt: 'Tap <b>🎢 Rides</b>, pick the <b>Carousel</b>, then tap the grass beside the path. Its entrance (▼) must touch the path.', done: p => p.rides.length >= 1 },
+    { txt: 'Guests get hungry and thirsty. From <b>🍔 Food</b>, build a <b>Burger Grill</b> and a <b>Drinks Cart</b> next to a path.', done: p => p.stalls.food.length >= 1 && p.stalls.drink.length >= 1 },
+    { txt: 'Everyone needs a restroom! Build <b>Restrooms</b> from <b>🚻 Facilities</b>. Bins and benches live there too.', done: p => p.stalls.toilet.length >= 1 },
+    { txt: 'Open <b>👷 Staff</b> and hire a <b>Cleaner</b> and a <b>Mechanic</b>. Litter and breakdowns pile up fast.', done: p => p.staff.length >= 2 },
+    { txt: 'Now grow: tap <b>🛤️ Path</b> and drag to lay new paths, then add more rides. Tap any guest to see what they need.', done: p => p.rides.length >= 3 },
+  ];
+  function updateCoach() {
+    const el = $('#coach');
+    if (!park || meta.tut || park.scn.id !== 's1') { el.classList.add('hidden'); return; }
+    const step = COACH.findIndex(s => !s.done(park));
+    if (step < 0) { meta.tut = true; saveMeta(); el.classList.add('hidden'); toast('You know the basics. Hit the goal before the deadline!', 'good', 3500); return; }
+    const html = `<button class="skip" data-act="skipcoach">skip tips</button>${step + 1}/${COACH.length} · ${COACH[step].txt}`;
+    if (el.dataset.step !== String(step)) { el.innerHTML = html; el.dataset.step = step; }
+    el.classList.remove('hidden');
+  }
+  $('#coach').addEventListener('click', (e) => { if (e.target.closest('[data-act=skipcoach]')) { meta.tut = true; saveMeta(); updateCoach(); } });
+
+  // ---------- events from sim ----------
+  function drainEvents() {
+    const p = park;
+    let pays = 0;
+    for (const e of p.events) {
+      switch (e.k) {
+        case 'pay': if (pays++ < 3 && Math.random() < 0.5) { R.addFloater(e.x, e.y, '+$' + e.v); A.play('cash', 350); } break;
+        case 'ride': { const b = p.buildings.get(e.id); if (b && DEFS[b.type].int > 6 && Math.random() < 0.4) A.play('scream', 1500); break; }
+        case 'break': { const b = p.buildings.get(e.id); A.play('breakdown', 500); R.addFloater(e.x, e.y, 'Broke down!', '#ff8a8a'); if (b && !p.staff.some(s => s.kind === 'mechanic')) toast(`🔧 ${DEFS[b.type].name} broke down. Hire a mechanic or tap it to repair.`); break; }
+        case 'fixed': R.addFloater(e.x, e.y, 'Fixed!', '#8ef0a5'); A.play('fixed', 400); break;
+        case 'sick': break;
+        case 'month': A.play('month'); if (p.month % 8 === 0) toast(`🎉 Year ${p.year} begins.`, 'good'); savePark(); break;
+        case 'win': A.play('win'); meta.done[p.scn.id] = true; saveMeta(); checkAch(); showWin(); break;
+        case 'fail': toast('⏰ Deadline passed. You can keep building, or restart from the menu.', '', 5000); break;
+      }
+    }
+    p.events.length = 0;
+  }
+  function showWin() {
+    const i = SCENARIOS.findIndex(s => s.id === park.scn.id);
+    const next = SCENARIOS[i + 1];
+    showModal(`<h1>Goal complete!</h1><p><b>${esc(park.scn.name)}</b> hit ${park.guests.length} guests and a ${Math.round(park.rating)} rating in ${park.monthName} of Year ${park.year}.</p>
+      ${next && !next.sandbox ? `<p>Unlocked: <b>${esc(next.name)}</b>.</p>` : ''}
+      <button class="bigplay" data-act="closeModal">Keep building here</button>
+      ${next ? `<button class="btn pri" data-act="pick" data-id="${next.id}">Play ${esc(next.name)} →</button>` : ''}`);
+  }
+
+  // ---------- main loop ----------
+  let lastT = performance.now();
+  let fpsAcc = 0, fpsN = 0;
+  window.__pt = { get park() { return park; }, R, startPark, meta, get fps() { return fpsN ? 1000 / (fpsAcc / fpsN) : 0; }, step: (s) => { for (let k = 0; k < s * 20; k++) park.tick(0.05); park.events.length = 0; } };
+  function frame(now) {
+    requestAnimationFrame(frame);
+    let dt = (now - lastT) / 1000; lastT = now;
+    fpsAcc += dt * 1000; fpsN++; if (fpsN > 120) { fpsAcc /= 2; fpsN /= 2; }
+    dt = Math.min(dt, 0.25);
+    if (!park) return;
+    if (!paused && $('#modal').classList.contains('hidden')) {
+      let simDt = dt * speed;
+      while (simDt > 0) { const s = Math.min(0.06, simDt); park.tick(s); simDt -= s; }
+      drainEvents();
+    }
+    // keyboard pan
+    const pan = 14 * dt / R.cam.z;
+    if (keys.has('w') || keys.has('arrowup')) R.cam.y -= pan;
+    if (keys.has('s') || keys.has('arrowdown')) R.cam.y += pan;
+    if (keys.has('a') || keys.has('arrowleft')) R.cam.x -= pan;
+    if (keys.has('d') || keys.has('arrowright')) R.cam.x += pan;
+    if (follow && selectedGuest && !selectedGuest.gone) { R.cam.x += (selectedGuest.x - R.cam.x) * 0.1; R.cam.y += (selectedGuest.y - R.cam.y) * 0.1; }
+    clampCam();
+    R.draw(park, now, { ghost, selected, selectedGuest });
+    if (now - lastHud > 250) { lastHud = now; updateHud(); updateCoach(); }
+    if (panel && now - lastPanel > 500 && !document.querySelector('#panel:hover')) { lastPanel = now; renderPanel(); }
+    if (now - lastAch > 1000) { lastAch = now; syncCounters(); checkAch(); }
+    if (now - lastSave > 15000) savePark();
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); savePark(); }
+    else if (hiddenAt && park) {
+      const o = applyOffline((Date.now() - hiddenAt) / 1000);
+      hiddenAt = 0;
+      if (o) showOffline(o);
+    }
+  });
+  window.addEventListener('pagehide', savePark);
+
+  // ---------- boot ----------
+  R.resize();
+  if (meta.last && load('save:' + meta.last, null)) {
+    startPark(meta.last);
+  } else {
+    showTitle();
+  }
+  requestAnimationFrame(frame);
+})();

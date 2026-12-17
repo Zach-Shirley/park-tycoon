@@ -1,0 +1,134 @@
+// Headless simulated player: builds a sensible park and reports how long each scenario takes.
+// Usage: node tools/sim-player.js [scenarioId|all] [maxYears] [skill 0..1]
+const { Park, YEAR_SECONDS } = require('../js/sim.js');
+const D = require('../js/data.js');
+const { DEFS } = D;
+
+function fmtT(sec) { const m = Math.floor(sec / 60); return m + 'm' + String(Math.floor(sec % 60)).padStart(2, '0'); }
+
+function runBot(scnId, maxYears, skill, log) {
+  const p = new Park(scnId);
+  const W = p.W, H = p.H, gx = W >> 1;
+  const streets = [];
+  for (let y = H - 5; y > 3; y -= 7) streets.push(y);
+  let builtStreets = 0;
+  const think = () => {
+    // 1. extend road network gradually
+    if (builtStreets < streets.length && p.cash > 1500) {
+      const y = streets[builtStreets];
+      let ok = true;
+      for (let x = 2; x < W - 2; x++) { if (!p.path[p.idx(x, y)] && p.occ[p.idx(x, y)] >= 0) p.bulldoze(x, y); if (p.placePath(x, y) === 'cash') { ok = false; break; } }
+      // avenues linking streets
+      if (builtStreets > 0) for (const ax of [2, gx, W - 3]) for (let yy = y; yy <= streets[builtStreets - 1]; yy++) { if (p.occ[p.idx(ax, yy)] >= 0) p.bulldoze(ax, yy); p.placePath(ax, yy); }
+      if (ok) builtStreets++;
+    }
+    const nGuests = p.guests.length;
+    p.rebuildLists && p.listsDirty && p.rebuildLists();
+    const rides = p.rides || [];
+    const count = c => (p.stalls ? (p.stalls[c] || []).length : 0);
+    const place = (type) => {
+      const d = DEFS[type];
+      if (p.cash < d.cost) return false;
+      // find a spot whose bottom edge touches a street
+      const cands = [];
+      for (let s = 0; s < builtStreets; s++) {
+        const y = streets[s];
+        for (let x = 3; x < W - 3 - d.w; x++) {
+          const top = y - d.h;
+          let clear = true;
+          for (let yy = top; yy < y && clear; yy++) for (let xx = x; xx < x + d.w; xx++) {
+            const i = p.idx(xx, yy);
+            if (p.path[i] || p.terrain[i]) { clear = false; break; }
+            if (p.occ[i] >= 0) { const b = p.buildings.get(p.occ[i]); if (!b.natural) { clear = false; break; } }
+          }
+          if (clear) cands.push([Math.abs(x - gx) + s * 6, x, top]);
+        }
+      }
+      if (!cands.length) return false;
+      cands.sort((a, b) => a[0] - b[0]);
+      const [, x, y] = cands[0];
+      for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) if (p.occ[p.idx(xx, yy)] >= 0) p.bulldoze(xx, yy);
+      return p.build(type, x, y) === 'ok';
+    };
+    if (builtStreets === 0) return;
+    // facilities scale with crowd
+    if (count('toilet') < 1 + Math.floor(nGuests / 90)) place('toilets');
+    if (count('food') < 1 + Math.floor(nGuests / 60)) place(p.unlocked.has('pizza') && Math.random() < 0.5 ? 'pizza' : 'burger');
+    if (count('drink') < 1 + Math.floor(nGuests / 70)) place('drinks');
+    if (p.unlocked.has('aid') && count('aid') < Math.floor(nGuests / 300)) place('aid');
+    if (p.unlocked.has('gifts') && count('shop') < Math.floor(nGuests / 200)) place('gifts');
+    // staff
+    const st = k => p.staff.filter(s => s.kind === k).length;
+    if (st('cleaner') < 1 + Math.floor(nGuests / 70) && p.cash > 600) p.hire('cleaner');
+    if (st('mechanic') < Math.ceil(rides.length / 5) && p.cash > 600) p.hire('mechanic');
+    if (p.unlocked.has('staff:entertainer') && st('entertainer') < Math.floor(nGuests / 250) && p.cash > 1500) p.hire('entertainer');
+    // path items
+    if (p.cash > 800) for (let i = 0, n = 0; i < p.path.length && n < 6; i++) {
+      if (!p.path[i] || p.item[i] || i === p.gate) continue;
+      const x = i % W, y = (i / W) | 0;
+      if ((x + y) % 4 === 0) { p.build('bin', x, y); n++; } else if ((x + y) % 4 === 2 && skill > 0.3) { p.build('bench', x, y); n++; }
+    }
+    // research: buy the cheapest locked ride when comfortable
+    const list = p.researchList().filter(r => !r.owned);
+    const nextR = list[0];
+    if (nextR && p.cash > nextR.cost * (1.4 - skill * 0.3) + 1500) p.buyResearch(nextR.key);
+    // rides: best-value affordable, prefer new types
+    const rideTypes = Object.keys(DEFS).filter(k => DEFS[k].cat === 'ride' && p.unlocked.has(k));
+    const have = {};
+    for (const b of rides) have[b.type] = (have[b.type] || 0) + 1;
+    rideTypes.sort((a, b) => (DEFS[b].exc / (1 + (have[b] || 0))) - (DEFS[a].exc / (1 + (have[a] || 0))));
+    for (const t of rideTypes) {
+      if (p.cash > DEFS[t].cost + 800) { if (place(t)) break; }
+    }
+    // prices
+    for (const b of rides) b.price = Math.max(1, Math.round(p.rideValue(b) * (0.8 + skill * 0.15)));
+    const v = p.parkValue();
+    p.entryFee = Math.max(0, Math.round((8 + v * 0.5) * (0.7 + skill * 0.2)));
+    // scenery when rich
+    if (p.cash > 6000 * (1.5 - skill)) {
+      for (let k = 0; k < 10; k++) {
+        const b = rides[Math.floor(Math.random() * rides.length)]; if (!b) break;
+        const x = b.x - 1 + Math.floor(Math.random() * (b.w + 2)), y = b.y - 1;
+        if (p.canBuild('flowers', x, y) === 'ok') p.build(Math.random() < 0.5 ? 'flowers' : 'tree', x, y);
+      }
+    }
+    if (p.cash > 20000 && p.t > p.campaign.until && p.guests.length < p.scn.goalGuests) p.runCampaign('radio');
+    // pay emergency repairs if no mechanics
+    for (const b of rides) if (b.broken && st('mechanic') === 0) p.callRepair(b);
+  };
+  const dt = 0.1;
+  let nextThink = 0, nextLog = 0;
+  const end = maxYears * YEAR_SECONDS;
+  let completedAt = null;
+  const t0 = Date.now();
+  let maxTick = 0;
+  while (p.t < end) {
+    const a = Date.now();
+    p.tick(dt);
+    p.events.length = 0;
+    maxTick = Math.max(maxTick, Date.now() - a);
+    if (p.t >= nextThink) { think(); nextThink = p.t + 8; }
+    if (log && p.t >= nextLog) {
+      nextLog = p.t + 120;
+      const pv = p.parkValue();
+      if (p.history.length) console.log("  fin", JSON.stringify(p.history[p.history.length-1]));
+      console.log(`${p.monthName} Y${p.year} t=${fmtT(p.t)} cash=${Math.round(p.cash)} guests=${p.guests.length}/${Math.round(p.targetGuests)} rating=${Math.round(p.rating)} happy=${p.avgHappy.toFixed(0)} rides=${p.rides.length} pv=${pv.toFixed(0)} litter=${p.litterCount} staff=${p.staff.length} fee=${p.entryFee} visitors=${p.stats.visitors} vomits=${p.stats.vomits} repairs=${p.stats.repairs} thoughts=${JSON.stringify(topThoughts(p.lastThoughts))}`);
+    }
+    if (p.completed && completedAt === null) { completedAt = p.t; if (!log) break; }
+  }
+  return { scn: scnId, completedAt, guests: p.guests.length, rating: Math.round(p.rating), cash: Math.round(p.cash), wall: Date.now() - t0, maxTick, years: p.year, rides: p.rides.length };
+}
+function topThoughts(t) { return Object.entries(t || {}).sort((a, b) => b[1] - a[1]).slice(0, 5); }
+
+if (require.main === module) {
+  const which = process.argv[2] || 's1';
+  const maxYears = +(process.argv[3] || 0);
+  const skill = +(process.argv[4] || 0.7);
+  const ids = which === 'all' ? D.SCENARIOS.filter(s => !s.sandbox).map(s => s.id) : [which];
+  for (const id of ids) {
+    const s = D.SCENARIOS.find(x => x.id === id);
+    const r = runBot(id, maxYears || s.years || 3, skill, which !== 'all');
+    console.log(JSON.stringify({ ...r, deadline: s.years * YEAR_SECONDS, completedAt: r.completedAt && fmtT(r.completedAt) }));
+  }
+}
+module.exports = { runBot };
