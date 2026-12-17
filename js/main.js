@@ -95,17 +95,19 @@
     if (!park || away < 60) return null;
     const secs = Math.min(away, OFFLINE_CAP);
     const rate = Math.max(0, park.incomeRate);
-    const earned = Math.round(rate * secs * OFFLINE_RATE);
+    const yearCap = rate * YEAR_SECONDS; // never more than one in-game year of profit
+    const raw = rate * secs * OFFLINE_RATE;
+    const earned = Math.round(Math.min(raw, yearCap));
     if (earned <= 0) return { away, secs, earned: 0 };
     park.cash += earned;
     park.fin.entry += earned; // shows up in this month's income
-    return { away, secs, earned };
+    return { away, secs, earned, yearCapped: raw > yearCap };
   }
   function showOffline(o) {
     const h = (s) => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : Math.round(s / 60) + ' min';
     showModal(`<h2>Welcome back!</h2>
       <p>You were away for <b>${h(o.away)}</b>${o.away > OFFLINE_CAP ? ' (counted up to 8 h)' : ''}.</p>
-      <p>${o.earned > 0 ? `Your park kept a skeleton crew running and earned <b class="pos">${money(o.earned)}</b> (half your usual net rate).` : 'Your park was not making a profit, so nothing was earned while you were away.'}</p>
+      <p>${o.earned > 0 ? `Your park kept a skeleton crew running and earned <b class="pos">${money(o.earned)}</b> (half your usual net rate${o.yearCapped ? ', capped at one park-year of profit' : ''}).` : 'Your park was not making a profit, so nothing was earned while you were away.'}</p>
       <p class="muted">The calendar waits for you: guests, goals and breakdowns only move while you play.</p>
       <button class="bigplay" data-act="closeModal">Back to the park</button>`);
   }
@@ -636,7 +638,8 @@
     const n = p.guests.length;
     if (p.stats.rides > 0) unlockAch('firstride');
     if (p.stats.served > 0) unlockAch('firstfood');
-    if (n >= 50) unlockAch('g50'); if (n >= 150) unlockAch('g150'); if (n >= 400) unlockAch('g400'); if (n >= 800) unlockAch('g800'); if (n >= 1200) unlockAch('g1200');
+    if (p.scn.sandbox) { if (p.rides.some(b => b.type === 'woodie' || b.type === 'looper')) unlockAch('coaster'); return; }
+    if (n >= 50) unlockAch('g50'); if (n >= 150) unlockAch('g150'); if (n >= 400) unlockAch('g400'); if (n >= 800) unlockAch('g800'); if (n >= 1500) unlockAch('g1200');
     if (p.rating >= 700) unlockAch('r700'); if (p.rating >= 850) unlockAch('r850');
     if (p.cash >= 50000 && !p.scn.sandbox) unlockAch('cash50k'); if (p.cash >= 500000 && !p.scn.sandbox) unlockAch('cash500k');
     if (p.rides.filter(b => b.open).length >= 10) unlockAch('rides10');

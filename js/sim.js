@@ -910,7 +910,9 @@
       const e = this.entryFee;
       const ff = e === 0 ? 1.12 : e <= fair ? 1 : Math.max(0.05, 1 - (e - fair) / (fair * 1.5));
       const boost = this.t < this.campaign.until ? this.campaign.boost : 0;
-      let target = (v * 9 + Math.min(stalls, 20) * 4 + 8) * rf * ff * (1 + boost);
+      let base = v * 9 + Math.min(stalls, 20) * 4 + 8;
+      if (base > 500) base = 500 + Math.pow(base - 500, 0.85); // big parks need ever more to grow
+      let target = base * rf * ff * (1 + boost);
       target = Math.min(target, (this.pathTiles || 0) * 5, 2500);
       this.targetGuests = target;
       return target;
@@ -1021,7 +1023,7 @@
       const n = this.guests.length;
       const tgt = this.targetGuests;
       if (n < tgt) {
-        this.spawnAcc += dt * Math.min(3, 0.15 + (tgt - n) / 35);
+        this.spawnAcc += dt * Math.min(3 + tgt / 300, 0.15 + (tgt - n) / 35);
         while (this.spawnAcc >= 1) { this.spawnAcc -= 1; this.admitGuest(); }
       } else this.spawnAcc = 0;
       if (this.month !== prevMonth) this.monthEnd();
