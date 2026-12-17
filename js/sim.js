@@ -12,6 +12,7 @@
   const SAVE_VERSION = 1;
   const SHIRTS = ['#e0475f', '#f2a33a', '#4aa3df', '#3fb07a', '#9b6bd6', '#f5d33f', '#ef6fb0', '#2fc4b2', '#ff7a3d', '#6d8cff', '#f4f4f4', '#2d3142'];
   const SKINS = ['#f6d3b3', '#e8b48f', '#c98d62', '#9c6a43', '#6f4a2e', '#f1c7a1'];
+  const PANTS = ['#3b4a6b', '#5b4636', '#2d2d33'];
   const HAIRS = ['#2b1d14', '#5a3a22', '#a8743c', '#e3c27a', '#1c1c1c', '#8a3b22', '#c9c9c9'];
 
   function mulberry32(a) {
@@ -1095,6 +1096,24 @@
     }
 
     // ---------- save / load ----------
+    // Guests are stored as compact arrays. Queuing or riding guests come back walking at that spot.
+    packGuest(g) {
+      const r1 = v => Math.round(v * 10) / 10;
+      const ix = (arr, v) => Math.max(0, arr.indexOf(v));
+      return [g.name, r1(g.x), r1(g.y), g.tx, g.ty, Math.round(g.hunger), Math.round(g.thirst), Math.round(g.toilet), Math.round(g.energy), Math.round(g.thrill), Math.round(g.happy), Math.round(g.nausea),
+        Math.round(g.cash), Math.round(g.spent), r1(g.tolMax), Math.round(g.stay), Math.round(g.age), Math.round(g.speed * 100) / 100, g.ridesTaken,
+        ix(SHIRTS, g.shirt), ix(PANTS, g.pants), ix(SKINS, g.skin), ix(HAIRS, g.hair), g.kid ? 1 : 0, g.balloon ? ix(SHIRTS, g.balloon) : -1, g.hat ? 1 : 0, g.holding || 0, r1(g.ox), r1(g.oy), g.goal === GOAL_EXIT ? 1 : 0];
+    }
+    unpackGuest(a) {
+      const g = this.spawnGuest(false);
+      const [name, x, y, tx, ty, hunger, thirst, toilet, energy, thrill, happy, nausea, cash, spent, tolMax, stay, age, speed, ridesTaken, sh, pa, sk, ha, kid, bal, hat, holding, ox, oy, leaving] = a;
+      Object.assign(g, { name, x, y, tx, ty, px: tx, py: ty, hunger, thirst, toilet, energy, thrill, happy, nausea, cash, spent, tolMax, stay, age, speed, ridesTaken,
+        shirt: SHIRTS[sh] || SHIRTS[0], pants: PANTS[pa] || PANTS[0], skin: SKINS[sk] || SKINS[0], hair: HAIRS[ha] || HAIRS[0], kid: !!kid, balloon: bal >= 0 ? SHIRTS[bal] : null, hat: !!hat, holding: holding || 0,
+        ox: ox || 0, oy: oy || 0, goal: leaving ? GOAL_EXIT : GOAL_NONE, state: 'walk' });
+      if (!this.inB(g.tx, g.ty) || !this.path[g.ty * this.W + g.tx]) { g.tx = Math.floor(x); g.ty = Math.floor(y); g.px = g.tx; g.py = g.ty; }
+      this.fixStranded(g);
+      return g;
+    }
     toSave() {
       const bs = [];
       for (const b of this.buildings.values()) bs.push([b.id, b.type, b.x, b.y, b.price, b.open ? 1 : 0, Math.round(b.built), b.broken ? 1 : 0, Math.round(b.lastInspect), Math.round(b.totalIncome), b.riders_total, b.natural ? 1 : 0, b.paid || 0]);
@@ -1110,6 +1129,7 @@
         thoughts: this.thoughts, lastThoughts: this.lastThoughts,
         completed: this.completed, failed: this.failed, completedAt: this.completedAt,
         guests: this.guests.length, incomeRate: this.incomeRate,
+        gs: this.guests.map(g => this.packGuest(g)),
         owned: rleEncode(this.owned), landBought: this.landBought,
       };
     }
@@ -1145,8 +1165,12 @@
         p.staff.push({ id: p.nextStaffId++, kind, x: x + 0.5, y: y + 0.5, tx: x, ty: y, px: x, py: y, state: 'walk', goal: GOAL_NONE, task: 0, busyT: 0, phase: 0, name: FIRST[Math.floor(p.rand() * FIRST.length)], wanderT: 0, worked: 0 });
       }
       for (const s of p.staff) p.fixStranded(s);
-      const count = Math.min(o.guests || 0, 2500);
-      for (let k = 0; k < count; k++) p.spawnGuest(true);
+      if (Array.isArray(o.gs)) {
+        for (const a of o.gs) { try { p.unpackGuest(a); } catch (e) { /* skip a bad record */ } }
+      } else { // saves before guests were stored individually
+        const count = Math.min(o.guests || 0, 2500);
+        for (let k = 0; k < count; k++) p.spawnGuest(true);
+      }
       p.computeTarget();
       return p;
     }

@@ -41,8 +41,10 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
     // reload: save should persist
     await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('pagehide')); });
     const cashBefore = await p.evaluate(() => Math.round(__pt.park.cash));
+    const gBefore = await p.evaluate(() => __pt.park.guests.map(g => g.name + g.shirt + Math.round(g.cash)).join(','));
     await p.reload(); await p.waitForTimeout(500);
-    const reloaded = await p.evaluate(() => ({ rides: __pt.park.rides.length, cash: Math.round(__pt.park.cash), modal: !document.querySelector('#modal').classList.contains('hidden') }));
+    const reloaded = await p.evaluate(() => ({ rides: __pt.park.rides.length, cash: Math.round(__pt.park.cash), modal: !document.querySelector('#modal').classList.contains('hidden'), gs: __pt.park.guests.map(g => g.name + g.shirt + Math.round(g.cash)).join(',') }));
+    reloaded.sameGuests = reloaded.gs === gBefore && gBefore.length > 0; reloaded.guests = gBefore.split(',').length; delete reloaded.gs;
     console.log(d, JSON.stringify({ coach1: coach1.slice(0, 40), rides, pathAdded: after - before, panelTitle, cashBefore, reloaded }));
     await ctx.close();
   }

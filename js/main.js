@@ -62,6 +62,7 @@
     const ok = store('save:' + park.scn.id, park.toSave());
     meta.last = park.scn.id; saveMeta();
     lastSave = performance.now();
+    if (!ok && !savePark.warned) { savePark.warned = true; toast('⚠️ Could not save: browser storage is full. Restart an old scenario from the menu to free space.', '', 6000); }
     return ok;
   }
   function startPark(id, fresh) {

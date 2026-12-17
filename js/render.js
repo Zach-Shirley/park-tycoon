@@ -716,13 +716,14 @@
     drawNight(c, p, now, vx0, vy0, vx1, vy1, sc, ox, oy) {
       const dark = this.darkness(p);
       if (dark < 0.02) return;
-      const Q = 4; // light maps are smooth, so draw them at quarter resolution
-      const W = Math.ceil(this.canvas.width / Q), H = Math.ceil(this.canvas.height / Q);
+      // The light layer is drawn in map space at 8 px per tile and rebuilt only when the map,
+      // the light level or which rides are lit changes, so panning and zooming reuse it.
+      const S = 8, K = S / T;
+      const W = p.W * S, H = p.H * S;
       const m = this.nightCv || (this.nightCv = document.createElement('canvas'));
-      // rebuild only when something visible changed
-      let lit = 0;
-      for (const b of p.rides || []) if (b.open && !b.broken) lit++;
-      const key = [W, H, ox.toFixed(1), oy.toFixed(1), sc.toFixed(4), p.ver, Math.round(dark * 40), lit].join('|');
+      let lit = '';
+      for (const b of p.rides || []) lit += (b.open && !b.broken) ? '1' : '0';
+      const key = [W, H, p.ver, Math.round(dark * 40), lit].join('|');
       if (this.nightKey !== key) {
         this.nightKey = key;
         if (m.width !== W || m.height !== H) { m.width = W; m.height = H; }
@@ -731,33 +732,34 @@
         n.setTransform(1, 0, 0, 1, 0, 0);
         n.clearRect(0, 0, W, H);
         n.fillStyle = `rgba(14,18,52,${dark})`; n.fillRect(0, 0, W, H);
-        n.setTransform(sc / Q, 0, 0, sc / Q, ox / Q, oy / Q);
+        n.setTransform(K, 0, 0, K, 0, 0);
         n.globalCompositeOperation = 'destination-out';
         const hs = this.lightSprite('0,0,0', 1);
         const lights = [];
         const hole = (x, y, r, k) => { n.globalAlpha = k; n.drawImage(hs, x - r, y - r, r * 2, r * 2); };
-        for (let y = vy0; y <= vy1; y++) for (let x = vx0; x <= vx1; x++) if (p.item[y * p.W + x] === 3) { hole(x * T + 5, y * T + 12, T * 2.6, 0.95); lights.push([x * T + 5, y * T + 12, 50, '255,200,110']); }
+        for (let i = 0; i < p.item.length; i++) if (p.item[i] === 3) { const x = (i % p.W) * T + 5, y = Math.floor(i / p.W) * T + 12; hole(x, y, T * 2.6, 0.95); lights.push([x, y, 50, '255,200,110']); }
         for (const b of p.buildings.values()) {
           const d = DEFS[b.type];
           if (d.cat === 'scenery') continue;
-          if (b.x + b.w < vx0 - 3 || b.x > vx1 + 1 || b.y + b.h < vy0 || b.y > vy1 + 5) continue;
           const cx = (b.x + b.w / 2) * T, cy = (b.y + b.h / 2) * T;
           const on = b.open && !b.broken;
           hole(cx, cy, Math.max(b.w, b.h) * T * (on ? 0.85 : 0.5), on ? 0.85 : 0.4);
           if (on) lights.push([cx, cy, Math.max(b.w, b.h) * T * 0.7, d.cat === 'ride' ? '255,150,190' : '255,210,140']);
         }
-        const gx = (p.gate % p.W) * T + T / 2, gy = (p.H - 1) * T;
-        hole(gx, gy, T * 3, 0.9);
-        // warm tint baked into the same layer
+        hole((p.gate % p.W) * T + T / 2, (p.H - 1) * T, T * 3, 0.9);
         n.globalCompositeOperation = 'source-over';
         n.globalAlpha = 0.16 * dark / 0.58;
         for (const [x, y, r, rgb] of lights) n.drawImage(this.lightSprite(rgb, 1), x - r, y - r, r * 2, r * 2);
         n.globalAlpha = 1;
       }
-      c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+      // c already has the world transform
       c.imageSmoothingEnabled = true;
-      c.drawImage(m, 0, 0, this.canvas.width, this.canvas.height);
-      c.restore();
+      c.drawImage(m, 0, 0, p.W * T, p.H * T);
+      // outside the map: plain dark
+      c.fillStyle = `rgba(14,18,52,${dark})`;
+      const big = 4000;
+      c.fillRect(-big, -big, p.W * T + big * 2, big); c.fillRect(-big, p.H * T, p.W * T + big * 2, big);
+      c.fillRect(-big, 0, big, p.H * T); c.fillRect(p.W * T, 0, big, p.H * T);
       // twinkling bulbs on running rides
       for (const b of p.rides || []) {
         if (!b.open || b.broken || b.x + b.w < vx0 || b.x > vx1 + 1 || b.y + b.h < vy0 || b.y > vy1 + 1) continue;
