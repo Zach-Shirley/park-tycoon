@@ -74,12 +74,12 @@
 
   // Scenario maps are generated from a seed and a few features.
   const SCENARIOS = [
-    { id: 's1', name: 'Meadow Start', w: 34, h: 30, cash: 12000, goalGuests: 100, goalRating: 520, years: 1, wealth: 1, trees: 30, ponds: 1, river: false, seed: 11, blurb: 'A flat green field and a small loan of faith. Get your first crowd in.' },
+    { id: 's1', name: 'Meadow Start', w: 34, h: 30, cash: 12000, goalGuests: 90, goalRating: 520, years: 1, wealth: 1, trees: 30, ponds: 1, river: false, seed: 11, blurb: 'A flat green field and a small loan of faith. Get your first crowd in.' },
     { id: 's2', name: 'Riverside Fair', w: 40, h: 34, cash: 14000, goalGuests: 250, goalRating: 600, years: 2, wealth: 1.1, trees: 50, ponds: 0, river: true, seed: 23, blurb: 'A river cuts the land in two. Bridge it and fill both banks.' },
     { id: 's3', name: 'Tight Budget', w: 40, h: 36, cash: 9000, goalGuests: 350, goalRating: 640, years: 3, wealth: 0.9, trees: 70, ponds: 2, river: false, seed: 37, blurb: 'Little money and thrifty guests. Every dollar must work.' },
-    { id: 's4', name: 'Forest Clearing', w: 46, h: 40, cash: 16000, goalGuests: 900, goalRating: 740, years: 3, wealth: 1.2, trees: 260, ponds: 2, river: false, seed: 41, blurb: 'Dense woods. Clearing costs money, but beauty is free.' },
-    { id: 's5', name: 'Lakeside Resort', w: 50, h: 44, cash: 20000, goalGuests: 1100, goalRating: 760, years: 5, wealth: 1.35, trees: 120, ponds: 0, lake: true, river: false, seed: 53, blurb: 'Wealthy visitors expect a beautiful lakeside park.' },
-    { id: 's6', name: 'Grand Park', w: 58, h: 50, cash: 25000, goalGuests: 1500, goalRating: 780, years: 6, wealth: 1.5, trees: 160, ponds: 3, river: true, seed: 67, blurb: 'The big one. Build the region\'s favorite park.' },
+    { id: 's4', name: 'Forest Clearing', w: 46, h: 40, cash: 16000, goalGuests: 600, goalRating: 760, years: 4, wealth: 1.2, own: [20, 18], land: 50, trees: 260, ponds: 2, river: false, seed: 41, blurb: 'Dense woods. Clearing costs money, but beauty is free.' },
+    { id: 's5', name: 'Lakeside Resort', w: 50, h: 44, cash: 20000, goalGuests: 800, goalRating: 800, years: 7, wealth: 1.35, own: [22, 18], land: 80, trees: 120, ponds: 0, lake: true, river: false, seed: 53, blurb: 'Wealthy visitors expect a beautiful lakeside park.' },
+    { id: 's6', name: 'Grand Park', w: 58, h: 50, cash: 25000, goalGuests: 1200, goalRating: 820, years: 9, wealth: 1.5, own: [24, 18], land: 110, trees: 160, ponds: 3, river: true, seed: 67, blurb: 'The big one. Build the region\'s favorite park.' },
     { id: 'sandbox', name: 'Sandbox', w: 60, h: 52, cash: 1000000, goalGuests: 0, goalRating: 0, years: 0, wealth: 1.4, trees: 60, ponds: 2, river: false, seed: 99, sandbox: true, blurb: 'A million dollars, a big field and no deadline.' },
   ];
 
@@ -93,7 +93,7 @@
     { id: 'g150', name: 'Crowd Pleaser', desc: '150 guests in the park at once.' },
     { id: 'g400', name: 'Packed Paths', desc: '400 guests in the park at once.' },
     { id: 'g800', name: 'Theme Town', desc: '800 guests in the park at once.' },
-    { id: 'g1200', name: 'Mega Park', desc: '1,500 guests in the park at once.' },
+    { id: 'g1200', name: 'Mega Park', desc: '1,200 guests in the park at once.' },
     { id: 'r700', name: 'Well Loved', desc: 'Reach a park rating of 700.' },
     { id: 'r850', name: 'Five Stars', desc: 'Reach a park rating of 850.' },
     { id: 'cash50k', name: 'In the Black', desc: 'Hold $50,000 at once.' },

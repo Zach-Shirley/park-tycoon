@@ -180,7 +180,7 @@
     cash.classList.toggle('neg', park.cash < 0);
     $('#stGuests').textContent = '👥 ' + fmt(park.guests.length);
     $('#stRating').textContent = '⭐ ' + Math.round(park.rating);
-    $('#stDate').textContent = `${park.monthName} ${park.day}, Year ${park.year}`;
+    $('#stDate').textContent = `${meta.night !== false && R.darkness(park) > 0.2 ? '🌙 ' : '☀️ '}${park.monthName} ${park.day}, Year ${park.year}`;
     const s = park.scn, g = $('#goal');
     if (s.sandbox) { g.textContent = '🏖️ Sandbox'; g.className = ''; }
     else {
@@ -221,11 +221,11 @@
       const def = DEFS[type];
       const un = park.unlocked.has(type);
       const el = document.createElement('button');
-      el.className = 'card-item' + (un ? '' : ' locked') + (un && park.cash < def.cost ? ' poor' : '') + (tool && tool.type === type ? ' sel' : '');
+      el.className = 'card-item' + (un ? '' : ' locked') + (un && park.cash < park.costOf(type) ? ' poor' : '') + (tool && tool.type === type ? ' sel' : '');
       el.dataset.type = type;
       el.appendChild(thumb(type));
       const info = def.cat === 'ride' ? `<span class="ex">Thrill ${def.exc.toFixed(1)} · Int ${def.int.toFixed(1)}</span>` : `<span class="ex">${esc(def.desc.split('.')[0])}</span>`;
-      el.insertAdjacentHTML('beforeend', `<span class="nm">${esc(def.name)}</span>${info}<span class="cost">${un ? money(def.cost) : '🔬 ' + money(def.research)}</span>`);
+      el.insertAdjacentHTML('beforeend', `<span class="nm">${esc(def.name)}</span>${info}<span class="cost">${un ? money(park.costOf(type)) : '🔬 ' + money(def.research)}</span>`);
       el.title = def.desc;
       d.appendChild(el);
     }
@@ -268,7 +268,8 @@
       let label = '';
       if (t.kind === 'path') label = '🛤️ Paths: drag to lay · $12 a tile, bridges $40';
       else if (t.kind === 'bulldoze') label = '🚜 Remove: tap or drag';
-      else { const d = DEFS[t.type]; label = `${esc(d.name)} · ${money(d.cost)}` + (d.cat === 'pathitem' ? ' · place on a path' : (d.cat === 'scenery' ? ' · drag to plant' : ' · entrance faces the path')); }
+      else if (t.kind === 'land') label = `🗺️ Buy land: tap a plot · ${money(park.landPrice())} each`;
+      else { const d = DEFS[t.type]; label = `${esc(d.name)} · ${money(park.costOf(t.type))}` + (d.cat === 'pathitem' ? ' · place on a path' : (d.cat === 'scenery' ? ' · drag to plant' : ' · entrance faces the path')); }
       chip.innerHTML = `<span>${label}</span><button data-act="done">Done</button>`;
       chip.classList.remove('hidden');
     }
@@ -316,17 +317,20 @@
           const insp = (p.t - b.lastInspect) / MONTH_SECONDS;
           h += `<div class="grid"><div><span>Queue</span><b>${b.queue.length}</b></div><div><span>Riding</span><b>${b.riders.length}/${d.cap}</b></div>
             <div><span>Riders this mo</span><b>${b.monthRiders}</b></div><div><span>Last month</span><b>${b.lastMonthRiders || 0}</b></div>
-            <div><span>Income total</span><b>${money(b.totalIncome)}</b></div><div><span>Upkeep</span><b>${money(d.upkeep)}/mo</b></div>
+            <div><span>Income total</span><b>${money(b.totalIncome)}</b></div><div><span>Upkeep</span><b>${money(p.upkeepOf(b))}/mo</b></div>
             <div><span>Age</span><b>${age.toFixed(1)} yr</b></div><div><span>Inspected</span><b>${insp < 0.1 ? 'just now' : insp.toFixed(1) + ' mo ago'}</b></div></div>`;
+          const fade = 1 - Math.max(0.55, 1 - age * 0.11);
+          if (fade > 0.04) h += `<div class="muted">🕰️ Age has worn excitement down ${Math.round(fade * 100)}% and raised upkeep. Refurbish to make it new again.</div>`;
           if (b.excBonus > 0.05) h += `<div class="muted">🌸 Scenery nearby adds ${Math.round(b.excBonus * 15)}% excitement.</div>`;
         } else {
           h += `<div class="grid"><div><span>Queue</span><b>${b.queue.length}</b></div><div><span>Served this mo</span><b>${b.monthRiders}</b></div>
-            <div><span>Income total</span><b>${money(b.totalIncome)}</b></div><div><span>Upkeep</span><b>${money(d.upkeep)}/mo</b></div></div>`;
+            <div><span>Income total</span><b>${money(b.totalIncome)}</b></div><div><span>Upkeep</span><b>${money(p.upkeepOf(b))}/mo</b></div></div>`;
         }
         h += `<div class="btns">`;
         h += `<button class="btn" data-act="toggle">${b.open ? 'Close' : 'Open'}</button>`;
         if (b.broken) h += `<button class="btn gold" data-act="repair">Repair now ${money(p.repairCost(b))}</button>`;
-        h += `<button class="btn" data-act="demolish">Demolish +${money(Math.floor(d.cost * 0.5))}</button></div>`;
+        if (d.cat === 'ride' && p.rideAge(b) > 0.5) h += `<button class="btn gold" data-act="refurb">Refurbish ${money(p.refurbCost(b))}</button>`;
+        h += `<button class="btn" data-act="demolish">Demolish +${money(p.refundOf(b))}</button></div>`;
         if (b.broken && !p.staff.some(s => s.kind === 'mechanic')) h += `<p class="muted">Hire a mechanic (👷 Staff) and breakdowns get fixed for free.</p>`;
       }
     } else if (panel.kind === 'guest') {
@@ -347,12 +351,12 @@
       h += `<div class="btns"><button class="btn ${follow ? 'pri' : ''}" data-act="follow">${follow ? 'Following' : 'Follow'}</button></div>`;
     } else if (panel.kind === 'staffmember') {
       const s = panel.ref;
-      h += `<h3>${esc(s.name)} <span class="tag">${STAFF[s.kind].name}</span></h3><p class="muted">${STAFF[s.kind].desc}</p><div class="grid"><div><span>Jobs done</span><b>${s.worked}</b></div><div><span>Wage</span><b>${money(STAFF[s.kind].wage)}/mo</b></div></div><div class="btns"><button class="btn" data-act="fireThis">Fire</button></div>`;
+      h += `<h3>${esc(s.name)} <span class="tag">${STAFF[s.kind].name}</span></h3><p class="muted">${STAFF[s.kind].desc}</p><div class="grid"><div><span>Jobs done</span><b>${s.worked}</b></div><div><span>Wage</span><b>${money(p.wageOf(s.kind))}/mo</b></div></div><div class="btns"><button class="btn" data-act="fireThis">Fire</button></div>`;
     } else if (panel.kind === 'staff') {
       h += `<h3>👷 Staff</h3><p class="muted">Staff walk the paths on their own. Wages are paid monthly.</p>`;
       for (const k in STAFF) {
         const s = STAFF[k], n = p.staff.filter(x => x.kind === k).length, un = p.unlocked.has('staff:' + k);
-        h += `<div class="ritem ${un ? '' : 'owned'}"><span style="font-size:26px;text-align:center">${{ cleaner: '🧹', mechanic: '🔧', entertainer: '🐻' }[k]}</span><span><span class="nm">${s.name}s: ${n}</span><div class="ds">${s.desc} Hire ${money(s.hire)}, ${money(s.wage)}/mo.</div></span>
+        h += `<div class="ritem ${un ? '' : 'owned'}"><span style="font-size:26px;text-align:center">${{ cleaner: '🧹', mechanic: '🔧', entertainer: '🐻' }[k]}</span><span><span class="nm">${s.name}s: ${n}</span><div class="ds">${s.desc} Hire ${money(s.hire)}, ${money(p.wageOf(k))}/mo.</div></span>
           <span style="display:flex;flex-direction:column;gap:4px">${un ? `<button class="btn pri" data-act="hire" data-k="${k}">Hire</button><button class="btn" data-act="fire" data-k="${k}" ${n ? '' : 'disabled'}>Fire</button>` : `<button class="btn" data-act="gotoResearch">🔬 ${money(s.research)}</button>`}</span></div>`;
       }
       const litter = p.litterCount, broken = p.rides.filter(b => b.broken).length;
@@ -361,7 +365,7 @@
       h += `<h3>🔬 Research shop</h3><p class="muted">Buy new rides, stalls, scenery and park services. Everything bought stays unlocked in this park.</p><div class="rlist">`;
       for (const r of p.researchList()) {
         const icon = DEFS[r.key] ? '' : `<span style="font-size:26px;text-align:center">${r.cat === 'staff' ? '🐻' : '⚙️'}</span>`;
-        h += `<div class="ritem ${r.owned ? 'owned' : ''}">${DEFS[r.key] ? `<span data-thumb="${r.key}"></span>` : icon}<span><span class="nm">${esc(r.name)}</span><div class="ds">${esc(r.desc)}${DEFS[r.key] && DEFS[r.key].cat === 'ride' ? ` Thrill ${DEFS[r.key].exc}, build ${money(DEFS[r.key].cost)}.` : ''}</div></span>
+        h += `<div class="ritem ${r.owned ? 'owned' : ''}">${DEFS[r.key] ? `<span data-thumb="${r.key}"></span>` : icon}<span><span class="nm">${esc(r.name)}</span><div class="ds">${esc(r.desc)}${DEFS[r.key] && DEFS[r.key].cat === 'ride' ? ` Thrill ${DEFS[r.key].exc}, build ${money(p.costOf(r.key))}.` : ''}</div></span>
           ${r.owned ? '<b class="pos">✓</b>' : `<button class="btn ${p.cash >= r.cost ? 'pri' : ''}" data-act="buy" data-k="${r.key}">${money(r.cost)}</button>`}</div>`;
       }
       h += '</div>';
@@ -371,6 +375,8 @@
       if (tab === 'overview') {
         const s = p.scn;
         h += s.sandbox ? '<p class="muted">Sandbox: no goal.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests and rating ${s.goalRating} by ${p.deadlineText()}. ${p.completed ? '<b class="pos">Complete!</b>' : p.failed ? '<b class="neg">Deadline passed, keep going for fun.</b>' : ''}</p>`;
+        if (p.scn.own) h += `<div class="row"><span>Land: ${p.owned.reduce((a, v) => a + v, 0)} of ${p.W * p.H} tiles owned</span><button class="btn pri" data-act="land">🗺️ Buy land</button></div><div class="muted">Plots are 4×4. Each one costs more than the last (next ${money(p.landPrice())}).</div>`;
+        if (p.year > 1) h += `<div class="muted">📈 Prices have risen ${Math.round((p.inflation() - 1) * 100)}% since opening: construction, upkeep and wages.</div>`;
         h += `<div class="row"><span>Entry fee</span><div class="stepper"><button data-act="fee-">−</button><b>${money(p.entryFee)}</b><button data-act="fee+">+</button></div></div>`;
         const fair = 8 + p.parkValue() * 0.5;
         h += `<div class="muted">Visitors find about <b>${money(Math.round(fair))}</b> fair for this park. ${p.entryFee > fair ? '<span class="neg">Fewer people will come.</span>' : ''} A high entry fee also makes guests stingier at rides.</div>`;
@@ -403,7 +409,7 @@
       } else if (tab === 'awards') {
         h += ACHIEVEMENTS.map(a => `<div class="ach ${meta.ach[a.id] ? '' : 'lock'}"><span>${meta.ach[a.id] ? '🏆' : '🔒'}</span><span><b>${esc(a.name)}</b><div>${esc(a.desc)}</div></span></div>`).join('');
       }
-      h += `<div class="btns" style="margin-top:12px"><button class="btn" data-act="menu">Scenarios & menu</button></div>`;
+      h += `<div class="btns" style="margin-top:12px"><button class="btn" data-act="menu">Scenarios & menu</button><button class="btn" data-act="night">${meta.night !== false ? '🌙 Day & night: on' : '☀️ Day & night: off'}</button></div>`;
     }
     el.innerHTML = h;
     for (const t of el.querySelectorAll('[data-thumb]')) t.appendChild(R.thumb(t.dataset.thumb, 44));
@@ -425,9 +431,11 @@
       case 'price+': b.price = Math.min(99, Math.round((b.price + (b.price >= 20 ? 1 : 0.5)) * 2) / 2); break;
       case 'toggle': b.open = !b.open; break;
       case 'repair': res = p.callRepair(b); break;
+      case 'refurb': res = p.refurbish(b); if (res === 'ok') { A.play('buy'); toast(`${DEFS[b.type].name} refurbished: good as new.`, 'good'); } break;
+      case 'land': setTool({ kind: 'land' }); closePanel(); A.play('click'); return;
       case 'demolish': {
         const d = DEFS[b.type];
-        if (d.cat !== 'scenery' && !confirm(`Demolish ${d.name}? You get ${money(Math.floor(d.cost * 0.5))} back.`)) return;
+        if (d.cat !== 'scenery' && !confirm(`Demolish ${d.name}? You get ${money(p.refundOf(b))} back.`)) return;
         const r = p.bulldoze(b.x, b.y);
         if (!r) res = 'cash'; else { A.play('remove'); closePanel(); return; }
         break;
@@ -445,6 +453,7 @@
       case 'repay': res = p.repay(5000); break;
       case 'campaign': res = p.runCampaign(k); if (res === 'ok') toast(`📣 ${CAMPAIGNS[k].name} started.`, 'good'); break;
       case 'menu': savePark(); showTitle(); return;
+      case 'night': meta.night = meta.night === false; saveMeta(); break;
     }
     if (res === 'cash') { A.play('error'); toast('Not enough cash.'); } else if (act !== 'buy') A.play('click');
     renderPanel(); updateHud();
@@ -476,6 +485,12 @@
     const [tx, ty, wx, wy] = tileAt(sx, sy);
     if (tool.kind === 'path') { ghost = { tiles: [{ x: tx, y: ty, ok: park.inB(tx, ty) && !park.path[park.idx(tx, ty)] && park.occ[park.idx(tx, ty)] < 0 && ty < park.H - 1 }] }; return; }
     if (tool.kind === 'bulldoze') { ghost = { tiles: [{ x: tx, y: ty, ok: false }] }; return; }
+    if (tool.kind === 'land') {
+      if (!park.inB(tx, ty)) { ghost = null; return; }
+      const [px, py] = park.plotOf(tx, ty), ok = !park.plotOwned(px, py), tiles = [];
+      for (let y = py; y < Math.min(park.H, py + 4); y++) for (let x = px; x < Math.min(park.W, px + 4); x++) tiles.push({ x, y, ok });
+      ghost = { tiles }; return;
+    }
     const d = DEFS[tool.type];
     const x = Math.floor(wx - d.w / 2 + 0.5), y = Math.floor(wy - d.h / 2 + 0.5);
     const ok = park.canBuild(tool.type, x, y) === 'ok';
@@ -518,6 +533,7 @@
     }
     if (r === 'cash' && performance.now() - paintErr > 1200) { paintErr = performance.now(); A.play('error'); toast('Not enough cash. Borrow in 🏰 Park → Finances, or earn more first.'); }
     else if (r === 'blocked' && !painting) { A.play('error'); toast("Can't build there."); }
+    else if (r === 'blocked' && p.inB(x, y) && !p.owned[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); toast("You don't own that land yet. Buy it in 🏰 Park → Buy land."); }
   }
   function revealAbovePanel(wx, wy) {
     if (window.innerWidth >= 640) return;
@@ -592,13 +608,20 @@
     if (!gesture || !pt) return;
     if (gesture.mode === 'pinch') { if (pointers.size === 0) gesture = null; return; }
     if (gesture.mode === 'pan' && gesture.moved < 8 && gesture.button === 0 && e.type === 'pointerup') pickAt(e.clientX, e.clientY);
+    if (gesture.mode === 'place' && e.type === 'pointerup' && tool && tool.kind === 'land') {
+      const [tx, ty] = tileAt(e.clientX, e.clientY);
+      const r = park.buyLand(tx, ty);
+      if (r === 'ok') { A.play('buy'); toast(`Plot bought. Next one: ${money(park.landPrice())}`, 'good', 1800); setTool({ kind: 'land' }); }
+      else if (r === 'cash') { A.play('error'); toast(`Not enough cash: a plot costs ${money(park.landPrice())}.`); }
+      else if (r === 'owned') toast('You already own that plot.');
+    }
     if (gesture.mode === 'place' && e.type === 'pointerup' && tool && tool.kind === 'build') {
       updateGhost(e.clientX, e.clientY);
       if (ghost) {
         const r = park.canBuild(tool.type, ghost.x, ghost.y);
         if (r === 'ok') applyTool(ghost.x, ghost.y, false);
         else if (r === 'cash') { A.play('error'); toast('Not enough cash.'); }
-        else { A.play('error'); toast("Can't build there: it needs clear grass."); }
+        else { A.play('error'); toast(ghost.tiles.some(t => park.inB(t.x, t.y) && !park.owned[park.idx(t.x, t.y)]) ? "You don't own that land yet. Buy it in 🏰 Park → Buy land." : "Can't build there: it needs clear grass."); }
       }
       if (e.pointerType !== 'mouse') ghost = null;
     }
@@ -639,7 +662,7 @@
     if (p.stats.rides > 0) unlockAch('firstride');
     if (p.stats.served > 0) unlockAch('firstfood');
     if (p.scn.sandbox) { if (p.rides.some(b => b.type === 'woodie' || b.type === 'looper')) unlockAch('coaster'); return; }
-    if (n >= 50) unlockAch('g50'); if (n >= 150) unlockAch('g150'); if (n >= 400) unlockAch('g400'); if (n >= 800) unlockAch('g800'); if (n >= 1500) unlockAch('g1200');
+    if (n >= 50) unlockAch('g50'); if (n >= 150) unlockAch('g150'); if (n >= 400) unlockAch('g400'); if (n >= 800) unlockAch('g800'); if (n >= 1200) unlockAch('g1200');
     if (p.rating >= 700) unlockAch('r700'); if (p.rating >= 850) unlockAch('r850');
     if (p.cash >= 50000 && !p.scn.sandbox) unlockAch('cash50k'); if (p.cash >= 500000 && !p.scn.sandbox) unlockAch('cash500k');
     if (p.rides.filter(b => b.open).length >= 10) unlockAch('rides10');
@@ -730,7 +753,7 @@
     if (keys.has('d') || keys.has('arrowright')) R.cam.x += pan;
     if (follow && selectedGuest && !selectedGuest.gone) { R.cam.x += (selectedGuest.x - R.cam.x) * 0.1; R.cam.y += (selectedGuest.y - R.cam.y) * 0.1; }
     clampCam();
-    R.draw(park, now, { ghost, selected, selectedGuest });
+    R.draw(park, now, { ghost, selected, selectedGuest, night: meta.night !== false });
     if (now - lastHud > 250) { lastHud = now; updateHud(); updateCoach(); }
     if (panel && now - lastPanel > 500 && !document.querySelector('#panel:hover')) { lastPanel = now; renderPanel(); }
     if (now - lastAch > 1000) { lastAch = now; syncCounters(); checkAch(); }

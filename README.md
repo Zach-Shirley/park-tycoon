@@ -7,7 +7,10 @@ Play: https://zach-shirley.github.io/park-tycoon/
 - Six scenarios with goals ("X guests and rating Y by the end of year Z") plus a sandbox
 - 13 rides, 5 stalls, facilities, path items and 8 kinds of scenery, all drawn in code
 - Guests pathfind on the path network, queue, ride, eat, litter, get sick and go home
-- The park earns while you are away at half its usual net rate, for up to 8 hours
+- Later parks start on a small plot: buy more land in 4×4 plots, each dearer than the last
+- Prices, upkeep and wages rise every year; rides lose their shine with age until you refurbish them
+- Day and night: lamps and rides light up after dark
+- The park earns while you are away at half its usual net rate, for up to 8 hours (and at most one in-game year of profit)
 - 25 achievements; saves in localStorage (keys start with `park-tycoon:`)
 
 No build step: open `index.html` through any static server.

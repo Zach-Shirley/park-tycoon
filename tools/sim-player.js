@@ -12,8 +12,30 @@ function runBot(scnId, maxYears, skill, log) {
   const streets = [];
   for (let y = H - 5; y > 3; y -= 7) streets.push(y);
   let builtStreets = 0;
+  let wantLand = false;
+  const buyLand = () => {
+    // cheapest useful plot: unowned, next to owned land, nearest the gate
+    let best = null, bd = 1e9;
+    for (let py = 0; py < H; py += 4) for (let px = 0; px < W; px += 4) {
+      if (p.plotOwned(px, py)) continue;
+      let adj = false;
+      for (let y = py - 1; y <= py + 4 && !adj; y++) for (let x = px - 1; x <= px + 4; x++) if (p.inB(x, y) && p.owned[p.idx(x, y)] && !(x >= px && x < px + 4 && y >= py && y < py + 4)) { adj = true; break; }
+      if (!adj) continue;
+      // prefer plots on or just above a street the bot has laid
+      let near = false;
+      for (let s = 0; s < builtStreets; s++) { const sy = streets[s]; if (py <= sy && py + 4 > sy - 6) near = true; }
+      const d = Math.abs(px + 2 - gx) + (near ? 0 : 40) + Math.abs(py + 2 - H) * 0.3;
+      if (d < bd) { bd = d; best = [px, py]; }
+    }
+    if (best) return p.buyLand(best[0], best[1]) === 'ok';
+    return false;
+  };
   const think = () => {
+    if (wantLand && p.cash > p.landPrice() * 3) { if (buyLand()) buyLand(); wantLand = false; }
+    for (const b of (p.rides || [])) if (p.rideAge(b) > 2.5 && p.cash > p.refurbCost(b) * 4) p.refurbish(b);
     // 1. extend road network gradually
+    // re-lay built streets across newly bought land
+    for (let s = 0; s < builtStreets; s++) { const y = streets[s]; for (let x = 2; x < W - 2; x++) { const i = p.idx(x, y); if (!p.path[i] && p.owned[i]) { if (p.occ[i] >= 0) p.bulldoze(x, y); p.placePath(x, y); } } if (s > 0) for (const ax of [2, gx, W - 3]) for (let yy = y; yy <= streets[s - 1]; yy++) { const i = p.idx(ax, yy); if (!p.path[i] && p.owned[i]) { if (p.occ[i] >= 0) p.bulldoze(ax, yy); p.placePath(ax, yy); } } }
     if (builtStreets < streets.length && p.cash > 1500) {
       const y = streets[builtStreets];
       let ok = true;
@@ -28,7 +50,7 @@ function runBot(scnId, maxYears, skill, log) {
     const count = c => (p.stalls ? (p.stalls[c] || []).length : 0);
     const place = (type) => {
       const d = DEFS[type];
-      if (p.cash < d.cost) return false;
+      if (p.cash < p.costOf(type)) return false;
       // find a spot whose bottom edge touches a street
       const cands = [];
       for (let s = 0; s < builtStreets; s++) {
@@ -38,13 +60,13 @@ function runBot(scnId, maxYears, skill, log) {
           let clear = true;
           for (let yy = top; yy < y && clear; yy++) for (let xx = x; xx < x + d.w; xx++) {
             const i = p.idx(xx, yy);
-            if (p.path[i] || p.terrain[i]) { clear = false; break; }
+            if (p.path[i] || p.terrain[i] || !p.owned[i]) { clear = false; break; }
             if (p.occ[i] >= 0) { const b = p.buildings.get(p.occ[i]); if (!b.natural) { clear = false; break; } }
           }
           if (clear) cands.push([Math.abs(x - gx) + s * 6, x, top]);
         }
       }
-      if (!cands.length) return false;
+      if (!cands.length) { wantLand = true; return false; }
       cands.sort((a, b) => a[0] - b[0]);
       const [, x, y] = cands[0];
       for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) if (p.occ[p.idx(xx, yy)] >= 0) p.bulldoze(xx, yy);
@@ -78,7 +100,7 @@ function runBot(scnId, maxYears, skill, log) {
     for (const b of rides) have[b.type] = (have[b.type] || 0) + 1;
     rideTypes.sort((a, b) => (DEFS[b].exc / (1 + (have[b] || 0))) - (DEFS[a].exc / (1 + (have[a] || 0))));
     for (const t of rideTypes) {
-      if (p.cash > DEFS[t].cost + 800) { if (place(t)) break; }
+      if (p.cash > p.costOf(t) + 800) { if (place(t)) break; }
     }
     // prices
     for (const b of rides) b.price = Math.max(1, Math.round(p.rideValue(b) * (0.8 + skill * 0.15)));
@@ -112,7 +134,7 @@ function runBot(scnId, maxYears, skill, log) {
       nextLog = p.t + 120;
       const pv = p.parkValue();
       if (p.history.length) console.log("  fin", JSON.stringify(p.history[p.history.length-1]));
-      console.log(`${p.monthName} Y${p.year} t=${fmtT(p.t)} cash=${Math.round(p.cash)} guests=${p.guests.length}/${Math.round(p.targetGuests)} rating=${Math.round(p.rating)} happy=${p.avgHappy.toFixed(0)} rides=${p.rides.length} pv=${pv.toFixed(0)} litter=${p.litterCount} staff=${p.staff.length} fee=${p.entryFee} visitors=${p.stats.visitors} vomits=${p.stats.vomits} repairs=${p.stats.repairs} thoughts=${JSON.stringify(topThoughts(p.lastThoughts))}`);
+      console.log(`${p.monthName} Y${p.year} t=${fmtT(p.t)} cash=${Math.round(p.cash)} guests=${p.guests.length}/${Math.round(p.targetGuests)} rating=${Math.round(p.rating)} happy=${p.avgHappy.toFixed(0)} rides=${p.rides.length} pv=${pv.toFixed(0)} litter=${p.litterCount} staff=${p.staff.length} land=${p.landBought} fee=${p.entryFee} visitors=${p.stats.visitors} vomits=${p.stats.vomits} repairs=${p.stats.repairs} thoughts=${JSON.stringify(topThoughts(p.lastThoughts))}`);
     }
     if (p.completed && completedAt === null) { completedAt = p.t; if (!log) break; }
   }

@@ -9,7 +9,7 @@ const N = +(process.argv[2] || 1200);
     const p = await ctx.newPage();
     const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.goto('http://127.0.0.1:5397/'); await p.waitForTimeout(300);
-    await p.evaluate((N) => {
+    await p.evaluate(([N, process_night]) => {
       __pt.startPark('sandbox', true);
       document.querySelector('#modal').classList.add('hidden');
       const P = __pt.park, W = P.W, H = P.H, D = PT_DATA.DEFS;
@@ -22,7 +22,9 @@ const N = +(process.argv[2] || 1200);
       P.tick(0.05);
       for (let i = 0; i < N; i++) P.spawnGuest(true);
       P.computeTarget = function () { this.targetGuests = N; return N; };
-    }, N);
+      for (let i = 0; i < P.path.length; i += 3) if (P.path[i] && !P.item[i]) P.item[i] = 3;
+      P.ver++; P.t = 76.5 + 90 * 2; if (process_night === 0) __pt.meta.night = false;
+    }, [N, +(process.argv[3] ?? 1)]);
     const res = {};
     for (const z of [1, 0.45]) {
       await p.evaluate((z) => { __pt.R.cam.z = z; __pt.R.cam.x = __pt.park.W / 2; __pt.R.cam.y = __pt.park.H / 2; }, z);

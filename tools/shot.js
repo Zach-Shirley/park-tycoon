@@ -33,6 +33,10 @@ const tag = process.argv[3] || 'a';
     await p.evaluate(() => __pt.step(90));
     await p.waitForTimeout(1500);
     await p.screenshot({ path: `shots/${tag}-${d}-park.png` });
+    await p.evaluate(() => { const P = __pt.park; P.t += ((76.5 - P.t % 90) + 90) % 90; __pt.R.cam.z = 1.2; });
+    await p.click('#btnPause'); await p.waitForTimeout(400);
+    await p.screenshot({ path: `shots/${tag}-${d}-night.png` });
+    await p.click('#btnPause');
     // open drawer + panel
     await p.click('#toolbar [data-tool=rides]'); await p.waitForTimeout(300);
     await p.screenshot({ path: `shots/${tag}-${d}-drawer.png` });

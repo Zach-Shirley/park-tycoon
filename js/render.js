@@ -581,6 +581,23 @@
       for (const b of p.buildings.values()) if (DEFS[b.type].cat === 'scenery') sc.push(b);
       sc.sort((a, b) => (a.y + a.h) - (b.y + b.h));
       for (const b of sc) drawScenery(c, b.type, b.x * T, b.y * T, hash(b.id * 17));
+      // land you don't own: dim it and fence the edge
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (p.owned[i]) continue;
+        c.fillStyle = 'rgba(30,12,24,0.42)'; c.fillRect(x * T, y * T, T, T);
+      }
+      c.strokeStyle = '#8a5a33'; c.lineWidth = 3; c.setLineDash([7, 4]);
+      c.beginPath();
+      const own = (xx, yy) => !p.inB(xx, yy) || p.owned[yy * W + xx];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (!p.owned[y * W + x]) continue;
+        if (!own(x, y - 1)) { c.moveTo(x * T, y * T); c.lineTo(x * T + T, y * T); }
+        if (!own(x, y + 1)) { c.moveTo(x * T, y * T + T); c.lineTo(x * T + T, y * T + T); }
+        if (!own(x - 1, y)) { c.moveTo(x * T, y * T); c.lineTo(x * T, y * T + T); }
+        if (!own(x + 1, y)) { c.moveTo(x * T + T, y * T); c.lineTo(x * T + T, y * T + T); }
+      }
+      c.stroke(); c.setLineDash([]);
       // entrance gate
       const gx = (p.gate % W) * T, gy = (H - 1) * T;
       c.fillStyle = '#7a2e3a'; c.fillRect(gx - 22, gy - 6, 10, 38); c.fillRect(gx + T + 12, gy - 6, 10, 38);
@@ -648,6 +665,7 @@
         else if (k === 3) this.drawFountainSpray(c, o, now);
       }
       if (ui && ui.ghost && ui.ghost.type && ui.ghost.show) this.drawGhostBuilding(c, p, ui.ghost, now);
+      if (ui && ui.night !== false) this.drawNight(c, p, now, vx0, vy0, vx1, vy1, sc, ox, oy);
       if (ui && ui.selectedGuest) { const g = ui.selectedGuest; c.strokeStyle = '#ffe066'; c.lineWidth = 1.5; ell(c, g.x * T, g.y * T, 7, 3.5); c.stroke(); }
       // thoughts
       if (z >= 0.65) {
@@ -675,6 +693,82 @@
         c.font = 'bold 11px sans-serif'; c.textAlign = 'center';
         c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillText(f.text, f.x * T + 1, f.y * T - f.t * 22 + 1);
         c.fillStyle = f.col || '#7CFC8a'; c.fillText(f.text, f.x * T, f.y * T - f.t * 22);
+        c.globalAlpha = 1;
+      }
+    }
+    lightSprite(rgb, a) {
+      const key = rgb + a;
+      this.lights = this.lights || {};
+      if (this.lights[key]) return this.lights[key];
+      const s = document.createElement('canvas'); s.width = s.height = 64;
+      const x = s.getContext('2d');
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.5, `rgba(${rgb},${a * 0.55})`); g.addColorStop(1, `rgba(${rgb},0)`);
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+      return (this.lights[key] = s);
+    }
+    darkness(p) {
+      const DAY = 90; // game seconds per day/night cycle
+      const ph = (p.t % DAY) / DAY;
+      const v = (Math.cos(2 * Math.PI * (ph - 0.85)) - 0.55) / 0.45;
+      return Math.max(0, Math.min(1, v)) * 0.58;
+    }
+    drawNight(c, p, now, vx0, vy0, vx1, vy1, sc, ox, oy) {
+      const dark = this.darkness(p);
+      if (dark < 0.02) return;
+      const Q = 4; // light maps are smooth, so draw them at quarter resolution
+      const W = Math.ceil(this.canvas.width / Q), H = Math.ceil(this.canvas.height / Q);
+      const m = this.nightCv || (this.nightCv = document.createElement('canvas'));
+      // rebuild only when something visible changed
+      let lit = 0;
+      for (const b of p.rides || []) if (b.open && !b.broken) lit++;
+      const key = [W, H, ox.toFixed(1), oy.toFixed(1), sc.toFixed(4), p.ver, Math.round(dark * 40), lit].join('|');
+      if (this.nightKey !== key) {
+        this.nightKey = key;
+        if (m.width !== W || m.height !== H) { m.width = W; m.height = H; }
+        const n = m.getContext('2d');
+        n.globalCompositeOperation = 'source-over'; n.globalAlpha = 1;
+        n.setTransform(1, 0, 0, 1, 0, 0);
+        n.clearRect(0, 0, W, H);
+        n.fillStyle = `rgba(14,18,52,${dark})`; n.fillRect(0, 0, W, H);
+        n.setTransform(sc / Q, 0, 0, sc / Q, ox / Q, oy / Q);
+        n.globalCompositeOperation = 'destination-out';
+        const hs = this.lightSprite('0,0,0', 1);
+        const lights = [];
+        const hole = (x, y, r, k) => { n.globalAlpha = k; n.drawImage(hs, x - r, y - r, r * 2, r * 2); };
+        for (let y = vy0; y <= vy1; y++) for (let x = vx0; x <= vx1; x++) if (p.item[y * p.W + x] === 3) { hole(x * T + 5, y * T + 12, T * 2.6, 0.95); lights.push([x * T + 5, y * T + 12, 50, '255,200,110']); }
+        for (const b of p.buildings.values()) {
+          const d = DEFS[b.type];
+          if (d.cat === 'scenery') continue;
+          if (b.x + b.w < vx0 - 3 || b.x > vx1 + 1 || b.y + b.h < vy0 || b.y > vy1 + 5) continue;
+          const cx = (b.x + b.w / 2) * T, cy = (b.y + b.h / 2) * T;
+          const on = b.open && !b.broken;
+          hole(cx, cy, Math.max(b.w, b.h) * T * (on ? 0.85 : 0.5), on ? 0.85 : 0.4);
+          if (on) lights.push([cx, cy, Math.max(b.w, b.h) * T * 0.7, d.cat === 'ride' ? '255,150,190' : '255,210,140']);
+        }
+        const gx = (p.gate % p.W) * T + T / 2, gy = (p.H - 1) * T;
+        hole(gx, gy, T * 3, 0.9);
+        // warm tint baked into the same layer
+        n.globalCompositeOperation = 'source-over';
+        n.globalAlpha = 0.16 * dark / 0.58;
+        for (const [x, y, r, rgb] of lights) n.drawImage(this.lightSprite(rgb, 1), x - r, y - r, r * 2, r * 2);
+        n.globalAlpha = 1;
+      }
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+      c.imageSmoothingEnabled = true;
+      c.drawImage(m, 0, 0, this.canvas.width, this.canvas.height);
+      c.restore();
+      // twinkling bulbs on running rides
+      for (const b of p.rides || []) {
+        if (!b.open || b.broken || b.x + b.w < vx0 || b.x > vx1 + 1 || b.y + b.h < vy0 || b.y > vy1 + 1) continue;
+        const x0 = b.x * T, y0 = b.y * T, w = b.w * T, h = b.h * T, cols = ['#ffe08a', '#ff8fb1', '#8fd3ff'];
+        for (let k = 0; k < 10; k++) {
+          const on = ((Math.floor(now / 300) + k) % 3) !== 0;
+          if (!on) continue;
+          const u = k / 10, px = u < 0.5 ? x0 + 4 + u * 2 * (w - 8) : x0 + w - 4 - (u - 0.5) * 2 * (w - 8);
+          const py = u < 0.5 ? y0 + h - 3 : y0 + 3;
+          c.fillStyle = cols[k % 3]; c.globalAlpha = dark / 0.58; c.fillRect(px - 1.2, py - 1.2, 2.4, 2.4);
+        }
         c.globalAlpha = 1;
       }
     }

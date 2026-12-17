@@ -63,6 +63,8 @@
       this.litter = new Uint8Array(N);
       this.vomit = new Uint8Array(N);
       this.beauty = new Float32Array(N);
+      this.owned = new Uint8Array(N).fill(1);
+      this.landBought = 0;
       this.crowd = new Uint16Array(N);
       this.buildings = new Map();
       this.nextId = 1;
@@ -126,6 +128,15 @@
           for (let k = 0; k < 3; k++) this.terrain[(y + k) * W + x] = 1;
         }
       }
+      // land: later scenarios start with only part of the map
+      if (scn.own) {
+        this.owned.fill(0);
+        const [ow, oh] = scn.own;
+        // snap to the 4x4 plot grid so every plot is all-or-nothing
+        const x0 = Math.max(0, Math.floor((gx - (ow >> 1)) / 4) * 4), x1 = Math.min(W, Math.ceil((gx + (ow >> 1)) / 4) * 4);
+        const y0 = Math.max(0, Math.floor((H - oh) / 4) * 4);
+        for (let y = y0; y < H; y++) for (let x = x0; x < x1; x++) this.owned[y * W + x] = 1;
+      }
       // entrance spine
       for (let y = H - 1; y >= H - 5; y--) this.path[y * W + gx] = 1;
       for (let x = gx - 2; x <= gx + 2; x++) this.path[(H - 5) * W + x] = 1;
@@ -170,30 +181,73 @@
       for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) {
         if (!this.inB(xx, yy)) return false;
         const i = this.idx(xx, yy);
-        if (this.terrain[i] !== 0 || this.path[i] || this.occ[i] >= 0) return false;
+        if (this.terrain[i] !== 0 || this.path[i] || this.occ[i] >= 0 || !this.owned[i]) return false;
         if (yy === this.H - 1) return false;
       }
       return true;
     }
     canAfford(n) { return this.cash >= n; }
+    inflation() { return 1 + 0.08 * (this.year - 1); }
+    costOf(type) {
+      const d = DEFS[type];
+      if (d.cat === 'scenery' || d.cat === 'pathitem') return d.cost;
+      return Math.round(d.cost * this.inflation() / 10) * 10;
+    }
+    landPrice() { return Math.round((this.scn.land || 60) * 16 * (1 + this.landBought / 20)); }
+    plotOf(x, y) { return [Math.floor(x / 4) * 4, Math.floor(y / 4) * 4]; }
+    plotOwned(px, py) {
+      for (let y = py; y < Math.min(this.H, py + 4); y++) for (let x = px; x < Math.min(this.W, px + 4); x++) if (!this.owned[y * this.W + x]) return false;
+      return true;
+    }
+    buyLand(x, y) {
+      if (!this.inB(x, y)) return 'blocked';
+      const [px, py] = this.plotOf(x, y);
+      if (this.plotOwned(px, py)) return 'owned';
+      const cost = this.landPrice();
+      if (this.cash < cost) return 'cash';
+      this.spend('build', cost);
+      for (let yy = py; yy < Math.min(this.H, py + 4); yy++) for (let xx = px; xx < Math.min(this.W, px + 4); xx++) this.owned[yy * this.W + xx] = 1;
+      this.landBought++; this.ver++;
+      this.emit({ k: 'land', x: px + 2, y: py + 2 });
+      return 'ok';
+    }
+    refurbCost(b) { return Math.round(this.costOf(b.type) * 0.35 / 10) * 10; }
+    refurbish(b) {
+      const c = this.refurbCost(b);
+      if (this.cash < c) return 'cash';
+      this.spend('upkeep', c);
+      b.built = this.t; b.lastInspect = this.t; b.broken = false;
+      this.beautyDirty = true;
+      this.emit({ k: 'fixed', id: b.id, x: b.x + b.w / 2, y: b.y + b.h / 2 });
+      return 'ok';
+    }
+    rideAge(b) { return (this.t - b.built) / YEAR_SECONDS; }
+    upkeepOf(b) {
+      const d = DEFS[b.type];
+      if (!d.upkeep) return 0;
+      return Math.round(d.upkeep * this.inflation() * (1 + 0.25 * this.rideAge(b)));
+    }
+    wageOf(kind) { return Math.round(STAFF[kind].wage * (1 + 0.06 * (this.year - 1))); }
     canBuild(type, x, y) {
       const d = DEFS[type];
       if (!d || !this.unlocked.has(type)) return 'locked';
       if (!this.footprintOk(type, x, y)) return 'blocked';
-      if (!this.canAfford(d.cost)) return 'cash';
+      if (!this.canAfford(this.costOf(type))) return 'cash';
       return 'ok';
     }
     build(type, x, y) {
       const why = this.canBuild(type, x, y);
       if (why !== 'ok') return why;
       const d = DEFS[type];
-      this.spend('build', d.cost);
+      const paid = this.costOf(type);
+      this.spend('build', paid);
       if (d.cat === 'pathitem') {
         this.item[this.idx(x, y)] = ITEM[type]; this.ver++;
         if (type === 'bench') this.netDirty = true;
         if (type === 'lamp') this.beautyDirty = true;
       } else {
-        this.addBuilding(type, x, y, false);
+        const nb = this.addBuilding(type, x, y, false);
+        nb.paid = paid;
         if (d.cat === 'scenery') this.stats.scenery++;
         if (d.cat === 'ride') this.stats.rideCount++;
       }
@@ -232,7 +286,7 @@
     placePath(x, y) {
       if (!this.inB(x, y) || y === this.H - 1) return 'blocked';
       const i = this.idx(x, y);
-      if (this.path[i] || this.occ[i] >= 0) return 'blocked';
+      if (this.path[i] || this.occ[i] >= 0 || !this.owned[i]) return 'blocked';
       const cost = this.terrain[i] === 1 ? 40 : 12;
       if (!this.canAfford(cost)) return 'cash';
       this.spend('build', cost);
@@ -244,6 +298,7 @@
     bulldoze(x, y) {
       if (!this.inB(x, y)) return null;
       const i = this.idx(x, y);
+      if (!this.owned[i]) return null;
       if (this.occ[i] >= 0) {
         const b = this.buildings.get(this.occ[i]);
         const d = DEFS[b.type];
@@ -253,7 +308,7 @@
           this.spend('build', fee);
           this.removeBuilding(b, b.natural ? 0 : Math.floor(d.cost * 0.25));
         } else {
-          this.removeBuilding(b, Math.floor(d.cost * 0.5));
+          this.removeBuilding(b, this.refundOf(b));
         }
         return b.type;
       }
@@ -270,6 +325,8 @@
       }
       return null;
     }
+
+    refundOf(b) { return Math.floor((b.paid || DEFS[b.type].cost) * 0.5); }
 
     // ---------- network ----------
     rebuildLists() {
@@ -370,7 +427,7 @@
     effExc(b) {
       const d = DEFS[b.type];
       const age = (this.t - b.built) / YEAR_SECONDS;
-      return d.exc * (1 + 0.15 * b.excBonus) * Math.max(0.72, 1 - age * 0.06);
+      return d.exc * (1 + 0.15 * b.excBonus) * Math.max(0.55, 1 - age * 0.11);
     }
     rideValue(b) {
       // most a typical guest will pay for this ride
@@ -723,7 +780,7 @@
           // breakdowns
           const age = (this.t - b.built) / YEAR_SECONDS;
           const sinceInsp = (this.t - b.lastInspect) / MONTH_SECONDS;
-          const p = (1 - d.rel) * 0.45 * (1 + age * 0.45) * (sinceInsp < 1.5 ? 0.45 : 1);
+          const p = (1 - d.rel) * 0.45 * (1 + age * 0.8) * (sinceInsp < 1.5 ? 0.45 : 1);
           if (this.rand() < p) {
             b.broken = true; b.brokeAt = this.t;
             this.emit({ k: 'break', id: b.id, x: b.x + b.w / 2, y: b.y + b.h / 2 });
@@ -931,10 +988,10 @@
 
     monthEnd() {
       let wages = 0;
-      for (const s of this.staff) wages += STAFF[s.kind].wage;
+      for (const s of this.staff) wages += this.wageOf(s.kind);
       this.spend('wages', wages);
       let upkeep = 0;
-      for (const b of this.buildings.values()) { const d = DEFS[b.type]; if (d.upkeep) upkeep += d.upkeep; b.lastMonthRiders = b.monthRiders; b.monthRiders = 0; b.lastIncome = b.income; b.income = 0; }
+      for (const b of this.buildings.values()) { upkeep += this.upkeepOf(b); b.lastMonthRiders = b.monthRiders; b.monthRiders = 0; b.lastIncome = b.income; b.income = 0; }
       this.spend('upkeep', upkeep);
       if (this.loan > 0) this.spend('interest', Math.round(this.loan * 0.01));
       const f = this.fin;
@@ -1012,8 +1069,8 @@
         this.stats.peakGuests = Math.max(this.stats.peakGuests, this.guests.length);
         // offline-earnings estimate: EMA of net income per game second (upkeep+wages amortized)
         let monthly = 0;
-        for (const s of this.staff) monthly += STAFF[s.kind].wage;
-        for (const b of this.buildings.values()) monthly += DEFS[b.type].upkeep || 0;
+        for (const s of this.staff) monthly += this.wageOf(s.kind);
+        for (const b of this.buildings.values()) monthly += this.upkeepOf(b);
         const net = (this.incomeAcc || 0) - monthly / MONTH_SECONDS;
         this.incomeAcc = 0;
         this.incomeRate += (net - this.incomeRate) * 0.01;
@@ -1040,7 +1097,7 @@
     // ---------- save / load ----------
     toSave() {
       const bs = [];
-      for (const b of this.buildings.values()) bs.push([b.id, b.type, b.x, b.y, b.price, b.open ? 1 : 0, Math.round(b.built), b.broken ? 1 : 0, Math.round(b.lastInspect), Math.round(b.totalIncome), b.riders_total, b.natural ? 1 : 0]);
+      for (const b of this.buildings.values()) bs.push([b.id, b.type, b.x, b.y, b.price, b.open ? 1 : 0, Math.round(b.built), b.broken ? 1 : 0, Math.round(b.lastInspect), Math.round(b.totalIncome), b.riders_total, b.natural ? 1 : 0, b.paid || 0]);
       return {
         v: SAVE_VERSION, scn: this.scn.id, savedAt: Date.now(),
         terrain: rleEncode(this.terrain), path: rleEncode(this.path), item: rleEncode(this.item),
@@ -1053,6 +1110,7 @@
         thoughts: this.thoughts, lastThoughts: this.lastThoughts,
         completed: this.completed, failed: this.failed, completedAt: this.completedAt,
         guests: this.guests.length, incomeRate: this.incomeRate,
+        owned: rleEncode(this.owned), landBought: this.landBought,
       };
     }
     static fromSave(o) {
@@ -1060,12 +1118,14 @@
       const N = p.W * p.H;
       p.terrain = rleDecode(o.terrain, N); p.path = rleDecode(o.path, N); p.item = rleDecode(o.item, N);
       p.litter = rleDecode(o.litter, N); p.vomit = rleDecode(o.vomit, N);
+      if (o.owned) p.owned = rleDecode(o.owned, N); else p.owned.fill(1); // v1 saves owned everything
+      p.landBought = o.landBought || 0;
       for (const a of o.b || []) {
-        const [id, type, x, y, price, open, built, broken, lastInspect, totalIncome, rt, natural] = a;
+        const [id, type, x, y, price, open, built, broken, lastInspect, totalIncome, rt, natural, paid] = a;
         if (!DEFS[type]) continue;
         p.nextId = id;
         const b = p.addBuilding(type, x, y, !!natural);
-        b.price = price; b.open = !!open; b.built = built; b.broken = !!broken; b.brokeAt = o.t || 0; b.lastInspect = lastInspect; b.totalIncome = totalIncome || 0; b.riders_total = rt || 0;
+        b.price = price; b.open = !!open; b.built = built; b.broken = !!broken; b.brokeAt = o.t || 0; b.lastInspect = lastInspect; b.totalIncome = totalIncome || 0; b.riders_total = rt || 0; b.paid = paid || 0;
       }
       p.nextId = Math.max(p.nextId, o.nextId || 1);
       p.cash = o.cash; p.loan = o.loan || 0; p.entryFee = o.fee ?? 6; p.t = o.t || 0; p.rating = o.rating ?? 500;
