@@ -36,6 +36,9 @@ const tag = process.argv[3] || 'a';
     await p.evaluate(() => { const P = __pt.park; P.t += ((76.5 - P.t % 90) + 90) % 90; __pt.R.cam.z = 1.2; });
     await p.click('#btnPause'); await p.waitForTimeout(400);
     await p.screenshot({ path: `shots/${tag}-${d}-night.png` });
+    await p.evaluate(() => { const P = __pt.park; P.t += 45; P.weather = { rain: true, until: P.t + 999 }; for (const g of P.guests) if (Math.random() < 0.5) g.umbrella = true; });
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: `shots/${tag}-${d}-rain.png` });
     await p.click('#btnPause');
     // open drawer + panel
     await p.click('#toolbar [data-tool=rides]'); await p.waitForTimeout(300);

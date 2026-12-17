@@ -7,15 +7,15 @@
   // rel = reliability (lower breaks more), research = shop price to unlock (0 = available from start)
   const DEFS = {
     // ---- rides ----
-    carousel: { cat: 'ride', name: 'Carousel', w: 3, h: 3, cost: 900, exc: 2.6, int: 1.0, cap: 16, cyc: 12, price: 4, rel: 0.97, upkeep: 25, research: 0, color: '#e0475f', desc: 'Gentle classic. Every age loves it.' },
+    carousel: { cat: 'ride', covered: true, name: 'Carousel', w: 3, h: 3, cost: 900, exc: 2.6, int: 1.0, cap: 16, cyc: 12, price: 4, rel: 0.97, upkeep: 25, research: 0, color: '#e0475f', desc: 'Gentle classic. Every age loves it.' },
     cups: { cat: 'ride', name: 'Spinning Cups', w: 3, h: 3, cost: 1300, exc: 3.2, int: 3.8, cap: 12, cyc: 11, price: 4, rel: 0.96, upkeep: 30, research: 0, color: '#f2a33a', desc: 'Dizzy fun. Some guests turn green.' },
     swings: { cat: 'ride', name: 'Chair Swings', w: 3, h: 3, cost: 1900, exc: 4.0, int: 4.2, cap: 16, cyc: 13, price: 6, rel: 0.95, upkeep: 35, research: 1800, color: '#4aa3df', desc: 'Chairs fly out wide as it spins.' },
     wheel: { cat: 'ride', name: 'Big Wheel', w: 3, h: 3, cost: 2600, exc: 4.4, int: 1.4, cap: 16, cyc: 18, price: 6, rel: 0.97, upkeep: 35, research: 2800, color: '#9b6bd6', desc: 'Slow views over the whole park.' },
     bumper: { cat: 'ride', name: 'Bumper Cars', w: 4, h: 3, cost: 2400, exc: 4.2, int: 2.6, cap: 10, cyc: 14, price: 6, rel: 0.95, upkeep: 40, research: 2400, color: '#3fb07a', desc: 'Crash into friends. Loud and happy.' },
-    manor: { cat: 'ride', name: 'Haunted Manor', w: 3, h: 3, cost: 3600, exc: 5.0, int: 3.0, cap: 12, cyc: 16, price: 8, rel: 0.96, upkeep: 45, research: 5000, color: '#5b5470', desc: 'Creaky halls and jump scares.' },
+    manor: { cat: 'ride', covered: true, name: 'Haunted Manor', w: 3, h: 3, cost: 3600, exc: 5.0, int: 3.0, cap: 12, cyc: 16, price: 8, rel: 0.96, upkeep: 45, research: 5000, color: '#5b5470', desc: 'Creaky halls and jump scares.' },
     ship: { cat: 'ride', name: 'Swinging Ship', w: 4, h: 3, cost: 4200, exc: 5.6, int: 6.2, cap: 18, cyc: 14, price: 8, rel: 0.94, upkeep: 50, research: 6500, color: '#b5713a', desc: 'A huge boat that swings to the sky.' },
     karts: { cat: 'ride', name: 'Go-Karts', w: 5, h: 4, cost: 6200, exc: 6.0, int: 4.0, cap: 8, cyc: 15, price: 10, rel: 0.93, upkeep: 60, research: 10000, color: '#e05a2a', desc: 'Race laps around a tight track.' },
-    tower: { cat: 'ride', name: 'Sky Tower', w: 2, h: 2, cost: 9000, exc: 5.2, int: 0.6, cap: 20, cyc: 20, price: 8, rel: 0.96, upkeep: 60, research: 16000, color: '#58c7c9', desc: 'A rising cabin with the best view in town.' },
+    tower: { cat: 'ride', covered: true, name: 'Sky Tower', w: 2, h: 2, cost: 9000, exc: 5.2, int: 0.6, cap: 20, cyc: 20, price: 8, rel: 0.96, upkeep: 60, research: 16000, color: '#58c7c9', desc: 'A rising cabin with the best view in town.' },
     drop: { cat: 'ride', name: 'Drop Tower', w: 2, h: 2, cost: 11000, exc: 7.4, int: 8.0, cap: 12, cyc: 12, price: 12, rel: 0.92, upkeep: 75, research: 22000, color: '#d23c3c', desc: 'Up slowly. Down very, very fast.' },
     flume: { cat: 'ride', name: 'Log Flume', w: 6, h: 4, cost: 15000, exc: 7.0, int: 4.8, cap: 16, cyc: 18, price: 12, rel: 0.93, upkeep: 90, research: 34000, color: '#3b8fd1', desc: 'A splash finale everyone remembers.' },
     woodie: { cat: 'ride', name: 'Timber Coaster', w: 7, h: 5, cost: 32000, exc: 8.4, int: 7.2, cap: 24, cyc: 20, price: 16, rel: 0.91, upkeep: 140, research: 65000, color: '#a0703f', desc: 'Clattering wooden hills and airtime.' },
@@ -26,6 +26,7 @@
     drinks: { cat: 'drink', name: 'Drinks Cart', w: 2, h: 2, cost: 400, price: 3, upkeep: 12, research: 0, color: '#3aa0d9', icon: 'cup', fill: 65, serve: 1.2, litter: 0.6, desc: 'Cold drinks for thirsty guests.' },
     icecream: { cat: 'food', name: 'Ice Cream', w: 2, h: 2, cost: 700, price: 4, upkeep: 14, research: 1500, color: '#f08fbf', icon: 'cone', fill: 30, quench: 25, joy: 6, serve: 1.2, litter: 0.4, desc: 'Sweet. Helps hunger and thirst a little.' },
     pizza: { cat: 'food', name: 'Pizza Slice', w: 2, h: 2, cost: 900, price: 7, upkeep: 18, research: 4000, color: '#e8b33a', icon: 'pizza', fill: 75, serve: 1.8, litter: 0.75, desc: 'Big fill, big price.' },
+    umbrella: { cat: 'umbrella', name: 'Umbrella Stand', w: 2, h: 2, cost: 600, price: 8, upkeep: 12, research: 0, color: '#2f9e8f', icon: 'umbrella', serve: 1.2, litter: 0, desc: 'Sells only in the rain. Guests with umbrellas stay happy and dry.' },
     gifts: { cat: 'shop', name: 'Souvenir Shop', w: 2, h: 2, cost: 1200, price: 12, upkeep: 20, research: 3000, color: '#9c5bd1', icon: 'gift', joy: 10, serve: 2.0, litter: 0, desc: 'Happy guests buy hats and plushies.' },
 
     // ---- facilities ----

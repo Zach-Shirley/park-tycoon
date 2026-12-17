@@ -100,6 +100,7 @@
       this.avgHappy = 60;
       this.gate = (this.H - 1) * this.W + (this.W >> 1);
       this.ver = 1;
+      this.weather = { rain: false, until: 90 }; // first spell can't start in the first 90 s
       if (!opts.blank) this.generate();
       this.rebuildLists();
     }
@@ -332,7 +333,7 @@
     // ---------- network ----------
     rebuildLists() {
       this.listsDirty = false;
-      this.rides = []; this.stalls = { food: [], drink: [], shop: [], toilet: [], aid: [] };
+      this.rides = []; this.stalls = { food: [], drink: [], shop: [], toilet: [], aid: [], umbrella: [] };
       for (const b of this.buildings.values()) {
         const c = DEFS[b.type].cat;
         if (c === 'ride') this.rides.push(b);
@@ -524,6 +525,7 @@
         return false;
       };
       if (g.nausea > 60 && this.stalls.aid.length && pickStall('aid', null)) return;
+      if (this.weather.rain && !g.umbrella && g.cash >= 8) { if (pickStall('umbrella', null)) return; }
       const needs = [];
       if (g.toilet > 62) needs.push(['toilet', g.toilet + 8, 'toilet']);
       if (g.hunger > 58) needs.push(['food', g.hunger, 'hungry']);
@@ -537,13 +539,14 @@
       if (g.energy < 28 && this.benchField && this.benchField[i] !== INF) { g.goal = GOAL_BENCH; return; }
       if (g.energy < 28 && r() < 0.3) this.think(g, 'tired');
       // ride choice
-      let best = [], tooPricey = 0, tooWild = 0;
+      let best = [], tooPricey = 0, tooWild = 0, rained = 0;
       for (const b of this.rides) {
         if (!b.open || b.broken || !b.connected) continue;
         const f = this.fields.get(b.id); if (!f) continue;
         const d = f[i]; if (d === INF) continue;
         const def = DEFS[b.type];
         if (def.int > g.tolMax + 0.6) { tooWild++; continue; }
+        if (this.weather.rain && !def.covered && !(g.umbrella && r() < 0.25)) { rained++; continue; }
         if (b.price > g.cash) continue;
         const val = this.rideValue(b);
         if (b.price > val * 1.4) { tooPricey++; continue; }
@@ -561,7 +564,8 @@
         g.goal = pick.id; g.goalCat = 'ride';
         return;
       }
-      if (tooPricey && r() < 0.5) { this.think(g, 'pricey'); g.happy -= 1; }
+      if (rained && !best.length && r() < 0.5) this.think(g, 'rain');
+      else if (tooPricey && r() < 0.5) { this.think(g, 'pricey'); g.happy -= 1; }
       else if (!best.length && tooWild && r() < 0.3) this.think(g, 'scared');
       else if (!best.length && this.rides.length === 0 && r() < 0.3) this.think(g, 'bored');
       if (g.happy > 70 && g.cash > 8 && r() < 0.15 && this.stalls.shop.length && pickStall('shop', null)) return;
@@ -670,6 +674,7 @@
     updateGuest(g, dt) {
       // needs drift
       g.age += dt;
+      if (this.weather.rain && !g.umbrella && g.state !== 'sit') { g.happy = Math.max(0, g.happy - dt * 0.12); g.age += dt * 0.5; if (this.rand() < dt * 0.02) this.think(g, 'rain'); }
       g.hunger = Math.min(100, g.hunger + dt * 0.30);
       g.thirst = Math.min(100, g.thirst + dt * 0.38);
       g.toilet = Math.min(100, g.toilet + dt * 0.22);
@@ -812,6 +817,7 @@
       else if (d.cat === 'toilet') { g.toilet = 0; th = 'relief'; }
       else if (d.cat === 'shop') { g.happy = Math.min(100, g.happy + d.joy); g.hat = true; th = 'happy'; }
       else if (d.cat === 'aid') { g.nausea = 0; g.happy = Math.min(100, g.happy + 8); th = 'rested'; }
+      else if (d.cat === 'umbrella') { g.umbrella = true; g.happy = Math.min(100, g.happy + 4); th = 'dry'; }
       if (d.joy && d.cat !== 'shop') g.happy = Math.min(100, g.happy + d.joy);
       if (b.price > this.stallValue(b)) g.happy -= 3;
       this.releaseGuest(g, b, th);
@@ -1021,12 +1027,29 @@
       return 'End of Oct, Year ' + this.scn.years;
     }
 
+    updateWeather() {
+      const w = this.weather;
+      if (this.t < w.until) return;
+      const r = this.rand;
+      if (w.rain) { w.rain = false; w.until = this.t + 140 + r() * 260; this.emit({ k: 'sun' }); }
+      else {
+        w.rain = true; w.until = this.t + 25 + r() * 35;
+        // outdoor queues give up
+        for (const b of this.rides) {
+          if (DEFS[b.type].covered || !b.queue.length) continue;
+          for (const g of b.queue) { if (g.umbrella && r() < 0.5) continue; this.releaseGuest(g, b, 'rain'); g.wanderT = 2; }
+          b.queue = b.queue.filter(g => g.state === 'queue');
+        }
+        this.emit({ k: 'rain' });
+      }
+    }
     tick(dt) {
       if (this.listsDirty) this.rebuildLists();
       if (this.netDirty) this.rebuildNetwork();
       if (this.beautyDirty) this.rebuildBeauty();
       const prevMonth = this.month;
       this.t += dt;
+      this.updateWeather();
       // crowd map
       const crowd = this.crowd; crowd.fill(0);
       for (const g of this.guests) if (g.state === 'walk') crowd[g.ty * this.W + g.tx]++;
@@ -1102,14 +1125,14 @@
       const ix = (arr, v) => Math.max(0, arr.indexOf(v));
       return [g.name, r1(g.x), r1(g.y), g.tx, g.ty, Math.round(g.hunger), Math.round(g.thirst), Math.round(g.toilet), Math.round(g.energy), Math.round(g.thrill), Math.round(g.happy), Math.round(g.nausea),
         Math.round(g.cash), Math.round(g.spent), r1(g.tolMax), Math.round(g.stay), Math.round(g.age), Math.round(g.speed * 100) / 100, g.ridesTaken,
-        ix(SHIRTS, g.shirt), ix(PANTS, g.pants), ix(SKINS, g.skin), ix(HAIRS, g.hair), g.kid ? 1 : 0, g.balloon ? ix(SHIRTS, g.balloon) : -1, g.hat ? 1 : 0, g.holding || 0, r1(g.ox), r1(g.oy), g.goal === GOAL_EXIT ? 1 : 0];
+        ix(SHIRTS, g.shirt), ix(PANTS, g.pants), ix(SKINS, g.skin), ix(HAIRS, g.hair), g.kid ? 1 : 0, g.balloon ? ix(SHIRTS, g.balloon) : -1, g.hat ? 1 : 0, g.holding || 0, r1(g.ox), r1(g.oy), g.goal === GOAL_EXIT ? 1 : 0, g.umbrella ? 1 : 0];
     }
     unpackGuest(a) {
       const g = this.spawnGuest(false);
-      const [name, x, y, tx, ty, hunger, thirst, toilet, energy, thrill, happy, nausea, cash, spent, tolMax, stay, age, speed, ridesTaken, sh, pa, sk, ha, kid, bal, hat, holding, ox, oy, leaving] = a;
+      const [name, x, y, tx, ty, hunger, thirst, toilet, energy, thrill, happy, nausea, cash, spent, tolMax, stay, age, speed, ridesTaken, sh, pa, sk, ha, kid, bal, hat, holding, ox, oy, leaving, umb] = a;
       Object.assign(g, { name, x, y, tx, ty, px: tx, py: ty, hunger, thirst, toilet, energy, thrill, happy, nausea, cash, spent, tolMax, stay, age, speed, ridesTaken,
         shirt: SHIRTS[sh] || SHIRTS[0], pants: PANTS[pa] || PANTS[0], skin: SKINS[sk] || SKINS[0], hair: HAIRS[ha] || HAIRS[0], kid: !!kid, balloon: bal >= 0 ? SHIRTS[bal] : null, hat: !!hat, holding: holding || 0,
-        ox: ox || 0, oy: oy || 0, goal: leaving ? GOAL_EXIT : GOAL_NONE, state: 'walk' });
+        ox: ox || 0, oy: oy || 0, goal: leaving ? GOAL_EXIT : GOAL_NONE, state: 'walk', umbrella: !!umb });
       if (!this.inB(g.tx, g.ty) || !this.path[g.ty * this.W + g.tx]) { g.tx = Math.floor(x); g.ty = Math.floor(y); g.px = g.tx; g.py = g.ty; }
       this.fixStranded(g);
       return g;
@@ -1126,7 +1149,7 @@
         cash: Math.round(this.cash), loan: this.loan, fee: this.entryFee, t: this.t, rating: this.rating,
         unlocked: [...this.unlocked], services: [...this.services],
         fin: this.fin, history: this.history, campaign: this.campaign, stats: this.stats,
-        thoughts: this.thoughts, lastThoughts: this.lastThoughts,
+        thoughts: this.thoughts, lastThoughts: this.lastThoughts, weather: this.weather,
         completed: this.completed, failed: this.failed, completedAt: this.completedAt,
         guests: this.guests.length, incomeRate: this.incomeRate,
         gs: this.guests.map(g => this.packGuest(g)),
@@ -1157,6 +1180,7 @@
       p.history = o.history || []; p.campaign = o.campaign || { boost: 0, until: 0 };
       p.stats = Object.assign(p.stats, o.stats || {});
       p.thoughts = o.thoughts || {}; p.lastThoughts = o.lastThoughts || {};
+      if (o.weather) p.weather = Object.assign({ rain: false, until: 0 }, o.weather); else p.weather = { rain: false, until: p.t + 90 };
       p.completed = !!o.completed; p.failed = !!o.failed; p.completedAt = o.completedAt || 0;
       p.incomeRate = o.incomeRate || 0;
       p.rebuildLists(); p.rebuildNetwork(); p.rebuildBeauty(); p.rebuildLitterField();

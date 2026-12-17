@@ -77,6 +77,7 @@ function runBot(scnId, maxYears, skill, log) {
     if (count('toilet') < 1 + Math.floor(nGuests / 90)) place('toilets');
     if (count('food') < 1 + Math.floor(nGuests / 60)) place(p.unlocked.has('pizza') && Math.random() < 0.5 ? 'pizza' : 'burger');
     if (count('drink') < 1 + Math.floor(nGuests / 70)) place('drinks');
+    if (nGuests > 40 && count('umbrella') < 1 + Math.floor(nGuests / 250)) place('umbrella');
     if (p.unlocked.has('aid') && count('aid') < Math.floor(nGuests / 300)) place('aid');
     if (p.unlocked.has('gifts') && count('shop') < Math.floor(nGuests / 200)) place('gifts');
     // staff

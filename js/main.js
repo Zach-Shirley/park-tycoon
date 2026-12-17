@@ -181,7 +181,7 @@
     cash.classList.toggle('neg', park.cash < 0);
     $('#stGuests').textContent = '👥 ' + fmt(park.guests.length);
     $('#stRating').textContent = '⭐ ' + Math.round(park.rating);
-    $('#stDate').textContent = `${meta.night !== false && R.darkness(park) > 0.2 ? '🌙 ' : '☀️ '}${park.monthName} ${park.day}, Year ${park.year}`;
+    $('#stDate').textContent = `${meta.night !== false && R.darkness(park) > 0.2 ? '🌙 ' : '☀️ '}${park.weather.rain ? '🌧️ ' : ''}${park.monthName} ${park.day}, Year ${park.year}`;
     const s = park.scn, g = $('#goal');
     if (s.sandbox) { g.textContent = '🏖️ Sandbox'; g.className = ''; }
     else {
@@ -207,7 +207,7 @@
   // ---------- toolbar & drawer ----------
   const CATS = {
     rides: () => Object.keys(DEFS).filter(k => DEFS[k].cat === 'ride'),
-    food: () => Object.keys(DEFS).filter(k => ['food', 'drink', 'shop'].includes(DEFS[k].cat)),
+    food: () => Object.keys(DEFS).filter(k => ['food', 'drink', 'shop', 'umbrella'].includes(DEFS[k].cat)),
     amenities: () => ['toilets', 'aid', 'bench', 'bin', 'lamp'],
     scenery: () => Object.keys(DEFS).filter(k => DEFS[k].cat === 'scenery'),
   };
@@ -416,7 +416,7 @@
     for (const t of el.querySelectorAll('[data-thumb]')) t.appendChild(R.thumb(t.dataset.thumb, 44));
   }
   function mergeCounts(a, b) { const o = Object.assign({}, b); for (const k in a) o[k] = (o[k] || 0) + a[k]; return o; }
-  const THOUGHT_TEXT = { hungry: "I'm hungry", thirsty: "I'm thirsty", toilet: 'Need a restroom', tired: "I'm tired", wow: 'That was amazing!', happy: 'Having fun', sick: 'I feel sick', woozy: 'So dizzy', pricey: 'Too expensive', queue: 'Queue too long', broken: 'Ride broke down', litter: 'So much litter', angry: "I'm going home", bored: 'Nothing to do', pretty: 'What a pretty park', broke: 'Out of money', yum: 'Tasty!', relief: 'Phew', rested: 'Feeling better', crowded: 'Too crowded', scared: 'Rides look too scary', lost: "I'm lost" };
+  const THOUGHT_TEXT = { hungry: "I'm hungry", thirsty: "I'm thirsty", toilet: 'Need a restroom', tired: "I'm tired", wow: 'That was amazing!', happy: 'Having fun', sick: 'I feel sick', woozy: 'So dizzy', pricey: 'Too expensive', queue: 'Queue too long', broken: 'Ride broke down', litter: 'So much litter', angry: "I'm going home", bored: 'Nothing to do', pretty: 'What a pretty park', broke: 'Out of money', yum: 'Tasty!', relief: 'Phew', rested: 'Feeling better', crowded: 'Too crowded', rain: "It's raining", dry: 'Nice and dry', scared: 'Rides look too scary', lost: "I'm lost" };
   function thoughtText(k) { return THOUGHT_TEXT[k] || k; }
 
   $('#panel').addEventListener('click', (e) => {
@@ -717,6 +717,8 @@
         case 'sick': break;
         case 'month': A.play('month'); if (p.month % 8 === 0) toast(`🎉 Year ${p.year} begins.`, 'good'); savePark(); break;
         case 'win': A.play('win'); meta.done[p.scn.id] = true; saveMeta(); checkAch(); showWin(); break;
+        case 'rain': toast(park.stalls.umbrella.length ? '🌧️ Rain! Outdoor rides empty out. Umbrella stands are busy.' : '🌧️ Rain! Outdoor rides empty out. Build an ☂️ Umbrella Stand (🍔 Food) to keep guests happy.', '', 3500); break;
+        case 'sun': toast('☀️ The rain has stopped.', 'good', 1800); break;
         case 'fail': toast('⏰ Deadline passed. You can keep building, or restart from the menu.', '', 5000); break;
       }
     }

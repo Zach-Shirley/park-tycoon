@@ -19,8 +19,8 @@
     emojiCache.set(key, c);
     return c;
   }
-  const THOUGHT_EMOJI = { hungry: '🍔', thirsty: '🥤', toilet: '🚻', tired: '😴', wow: '🤩', happy: '😊', sick: '🤢', woozy: '😵', pricey: '💸', queue: '⏳', broken: '🔧', litter: '🗑️', angry: '😠', bored: '😐', pretty: '🌸', broke: '👛', yum: '😋', relief: '😌', rested: '🙂', crowded: '😣', scared: '😨', lost: '❓' };
-  const STALL_ICON = { burger: '🍔', cup: '🥤', cone: '🍦', pizza: '🍕', gift: '🎁', wc: '🚻', aid: '⛑️' };
+  const THOUGHT_EMOJI = { hungry: '🍔', thirsty: '🥤', toilet: '🚻', tired: '😴', wow: '🤩', happy: '😊', sick: '🤢', woozy: '😵', pricey: '💸', queue: '⏳', broken: '🔧', litter: '🗑️', angry: '😠', bored: '😐', pretty: '🌸', broke: '👛', yum: '😋', relief: '😌', rested: '🙂', crowded: '😣', rain: '☔', dry: '☂️', scared: '😨', lost: '❓' };
+  const STALL_ICON = { burger: '🍔', cup: '🥤', cone: '🍦', pizza: '🍕', gift: '🎁', umbrella: '☂️', wc: '🚻', aid: '⛑️' };
 
   function hash(i) { i = (i ^ 61) ^ (i >>> 16); i = i + (i << 3); i = i ^ (i >>> 4); i = Math.imul(i, 0x27d4eb2d); i = i ^ (i >>> 15); return (i >>> 0) / 4294967296; }
   function shade(hex, amt) {
@@ -445,7 +445,7 @@
   }
 
   // ---------- people ----------
-  function drawGuest(c, g, z) {
+  function drawGuest(c, g, z, rain) {
     const x = g.x * T, y = g.y * T;
     const s = g.kid ? 0.78 : 1;
     if (z < 0.5) { c.fillStyle = g.shirt; c.fillRect(x - 2, y - 6, 4, 6); return; }
@@ -469,6 +469,10 @@
       c.fillStyle = g.balloon; ell(c, bx, byy, 3.2, 4); c.fill();
     }
     if (g.holding) { c.fillStyle = g.holding === 2 ? '#e8f4ff' : '#f2c14e'; c.fillRect(x + 2.8 * s, by + 2, 2, 2.6); }
+    if (rain && g.umbrella) {
+      c.strokeStyle = '#333'; c.lineWidth = 0.7; c.beginPath(); c.moveTo(x + 1, by + 3); c.lineTo(x + 1, by - 8); c.stroke();
+      c.fillStyle = g.shirt; c.beginPath(); c.ellipse(x + 1, by - 8, 6.5, 3.6, 0, Math.PI, 0); c.fill();
+    }
   }
   function drawStaff(c, s) {
     const x = s.x * T, y = s.y * T;
@@ -654,19 +658,21 @@
       }
       for (const s of p.staff) if (s.x >= vx0 && s.x <= vx1 + 1 && s.y >= vy0 && s.y <= vy1 + 1) list.push([s.y, 2, s]);
       list.sort((a, b) => a[0] - b[0]);
+      const rain = !!(p.weather && p.weather.rain);
       for (const [, k, o] of list) {
         if (k === 0) {
           const cat = DEFS[o.type].cat;
           if (ui && ui.selected === o) { c.strokeStyle = '#ffe066'; c.lineWidth = 3; rr(c, o.x * T - 2, o.y * T - 2, o.w * T + 4, o.h * T + 4, 8); c.stroke(); }
           if (cat === 'ride') drawRide(c, o, now); else drawStall(c, o, now);
           this.drawStatus(c, o, now);
-        } else if (k === 1) drawGuest(c, o, z);
+        } else if (k === 1) drawGuest(c, o, z, rain);
         else if (k === 2) drawStaff(c, o);
         else if (k === 3) this.drawFountainSpray(c, o, now);
       }
       if (ui && ui.ghost && ui.ghost.type && ui.ghost.show) this.drawGhostBuilding(c, p, ui.ghost, now);
       if (ui && ui.night !== false) this.drawNight(c, p, now, vx0, vy0, vx1, vy1, sc, ox, oy);
       if (ui && ui.selectedGuest) { const g = ui.selectedGuest; c.strokeStyle = '#ffe066'; c.lineWidth = 1.5; ell(c, g.x * T, g.y * T, 7, 3.5); c.stroke(); }
+      if (rain) this.drawRain(c, now);
       // thoughts
       if (z >= 0.65) {
         let shown = 0;
@@ -706,6 +712,22 @@
       g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.5, `rgba(${rgb},${a * 0.55})`); g.addColorStop(1, `rgba(${rgb},0)`);
       x.fillStyle = g; x.fillRect(0, 0, 64, 64);
       return (this.lights[key] = s);
+    }
+    drawRain(c, now) {
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+      const W = this.canvas.width, H = this.canvas.height, d = this.dpr;
+      c.fillStyle = 'rgba(40,55,80,0.18)'; c.fillRect(0, 0, W, H);
+      c.strokeStyle = 'rgba(200,220,255,0.45)'; c.lineWidth = 1.2 * d;
+      c.beginPath();
+      const n = Math.min(260, Math.round(W * H / (d * d) / 2600));
+      for (let k = 0; k < n; k++) {
+        const sp = 0.7 + hash(k * 3 + 1) * 0.5;
+        const y = (hash(k) * H + now * sp * d) % H;
+        const x = (hash(k * 7 + 2) * W + y * 0.2) % W;
+        c.moveTo(x, y); c.lineTo(x - 3 * d, y - 12 * d);
+      }
+      c.stroke();
+      c.restore();
     }
     darkness(p) {
       const DAY = 90; // game seconds per day/night cycle
