@@ -344,7 +344,7 @@
             <div><span>Income total</span><b>${money(b.totalIncome)}</b></div><div><span>Upkeep</span><b>${money(p.upkeepOf(b))}/mo</b></div></div>`;
         }
         h += `<div class="btns">`;
-        h += `<button class="btn" data-act="toggle">${b.open ? 'Close' : 'Open'}</button>`;
+        h += `<button class="btn" data-act="toggle">${b.open ? '🚫 Close to guests' : '✅ Reopen to guests'}</button>`;
         if (b.broken) h += `<button class="btn gold" data-act="repair">Repair now ${money(p.repairCost(b))}</button>`;
         if (d.cat === 'ride' && p.rideAge(b) > 0.5) h += `<button class="btn gold" data-act="refurb">Refurbish ${money(p.refurbCost(b))}</button>`;
         h += `<button class="btn" data-act="demolish">Demolish +${money(p.refundOf(b))}</button></div>`;
@@ -571,7 +571,8 @@
     const x = Math.floor(wx - d.w / 2 + 0.5), y = Math.floor(wy - d.h / 2 + 0.5);
     const ok = park.canBuild(tool.type, x, y) === 'ok';
     const tiles = [];
-    for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) tiles.push({ x: xx, y: yy, ok });
+    const free = (xx, yy) => { if (!park.inB(xx, yy) || yy === park.H - 1) return false; const i = park.idx(xx, yy); return d.cat === 'pathitem' ? !!park.path[i] : !park.terrain[i] && !park.path[i] && park.occ[i] < 0 && park.over[i] < 0 && !!park.owned[i]; };
+    for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) tiles.push({ x: xx, y: yy, ok: ok || free(xx, yy) });
     ghost = { type: tool.type, x, y, ok, tiles, show: true };
   }
   let lastPaint = null;
@@ -610,6 +611,7 @@
     }
     if (r === 'cash' && performance.now() - paintErr > 1200) { paintErr = performance.now(); A.play('error'); toast('Not enough cash. Borrow in 🏰 Park → Finances, or earn more first.'); }
     else if (r === 'blocked' && !painting) { A.play('error'); toast("Can't build there."); }
+    else if (r === 'blocked' && tool.kind === 'build' && DEFS[tool.type].cat === 'pathitem' && p.inB(x, y) && !p.path[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); A.play('error'); toast(`${DEFS[tool.type].name}s go on a path tile: tap the path itself.`); }
     else if (r === 'blocked' && p.inB(x, y) && !p.owned[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); toast("You don't own that land yet. Buy it in 🏰 Park → Buy land."); }
   }
   function revealAbovePanel(wx, wy) {
@@ -703,9 +705,14 @@
         const r = park.canBuild(tool.type, ghost.x, ghost.y);
         if (r === 'ok') applyTool(ghost.x, ghost.y, false);
         else if (r === 'cash') { A.play('error'); toast('Not enough cash.'); }
-        else { A.play('error'); toast(ghost.tiles.some(t => park.inB(t.x, t.y) && !park.owned[park.idx(t.x, t.y)]) ? "You don't own that land yet. Buy it in 🏰 Park → Buy land." : "Can't build there: it needs clear grass."); }
+        else {
+          A.play('error');
+          const dd = DEFS[tool.type];
+          toast(ghost.tiles.some(t => park.inB(t.x, t.y) && !park.owned[park.idx(t.x, t.y)]) ? "You don't own that land yet. Buy it in 🏰 Park → Buy land." : `Doesn't fit: ${dd.name} needs ${dd.w}×${dd.h} clear grass (red squares are blocked). Press and drag to slide it into place.`, '', 3500);
+          if (e.pointerType !== 'mouse') { const gk = ghost; setTimeout(() => { if (ghost === gk) ghost = null; }, 1600); }
+        }
       }
-      if (e.pointerType !== 'mouse') ghost = null;
+      if (e.pointerType !== 'mouse' && !(ghost && ghost.ok === false)) ghost = null;
     }
     if (gesture.mode === 'paint') lastPaint = null;
     gesture = null;
@@ -776,7 +783,7 @@
 
   // ---------- coach (first minutes) ----------
   const COACH = [
-    { txt: 'Tap <b>🎢 Rides</b>, pick the <b>Carousel</b>, then tap the grass beside the path. Its entrance (▼) must touch the path.', done: p => p.rides.length >= 1 },
+    { txt: 'Tap <b>🎢 Rides</b>, pick the <b>Carousel</b>, then tap the grass beside the path. Its entrance (▼) must touch the path.', done: p => p.rides.some(b => b.connected) },
     { txt: 'Guests get hungry and thirsty. From <b>🍔 Food</b>, build a <b>Burger Grill</b> and a <b>Drinks Cart</b> next to a path.', done: p => p.stalls.food.length >= 1 && p.stalls.drink.length >= 1 },
     { txt: 'Everyone needs a restroom! Build <b>Restrooms</b> from <b>🚻 Facilities</b>. Bins and benches live there too.', done: p => p.stalls.toilet.length >= 1 },
     { txt: 'Open <b>👷 Staff</b> and hire a <b>Cleaner</b> and a <b>Mechanic</b>. Litter and breakdowns pile up fast.', done: p => p.staff.length >= 2 },
