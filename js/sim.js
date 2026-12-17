@@ -702,7 +702,7 @@
         const f = this.fields.get(b.id); if (!f) continue;
         const d = f[i]; if (d === INF) continue;
         const def = this.rdef(b);
-        if (def.int > g.tolMax + 0.6) { tooWild++; continue; }
+        if (def.int > g.tolMax + 0.6) { tooWild++; if (!g.sc) g.sc = {}; if (!g.sc[b.id]) { g.sc[b.id] = 1; b.mScared = (b.mScared || 0) + 1; } continue; }
         if (this.weather.rain && !def.covered && !(g.umbrella && r() < 0.25)) { rained++; continue; }
         if (b.price > g.cash) continue;
         const val = this.rideValue(b);
@@ -936,7 +936,12 @@
             g.energy = Math.max(0, g.energy - 2.5);
             g.rides[b.id] = n + 1; g.ridesTaken++;
             this.stats.rides++; b.riders_total++; b.monthRiders++;
-            this.releaseGuest(g, b, exc > 6.5 && over <= 0 ? 'wow' : (g.nausea > 55 ? 'woozy' : (this.rand() < 0.35 ? 'happy' : null)));
+            // what riders thought: 0 loved it, 1 fine, 2 too intense, 3 dull
+            const dull = over <= 0 && (d.int < g.tolMax - 6 || exc < 3);
+            const kind = over > 0 ? 2 : dull ? 3 : exc > 6.5 ? 0 : 1;
+            if (!b.mr) b.mr = [0, 0, 0, 0];
+            b.mr[kind]++;
+            this.releaseGuest(g, b, kind === 2 ? (g.nausea > 55 ? 'woozy' : 'intense') : kind === 0 ? 'wow' : kind === 3 ? (this.rand() < 0.5 ? 'dull' : null) : (g.nausea > 55 ? 'woozy' : (this.rand() < 0.35 ? 'happy' : null)));
           }
           b.riders = [];
           b.phase = 'load'; b.loadT = 0;
@@ -1156,7 +1161,7 @@
       for (const s of this.staff) wages += this.wageOf(s.kind);
       this.spend('wages', wages);
       let upkeep = 0;
-      for (const b of this.buildings.values()) { upkeep += this.upkeepOf(b); b.lastMonthRiders = b.monthRiders; b.monthRiders = 0; b.lastIncome = b.income; b.income = 0; }
+      for (const b of this.buildings.values()) { upkeep += this.upkeepOf(b); b.lastMonthRiders = b.monthRiders; b.monthRiders = 0; b.lmr = b.mr || [0, 0, 0, 0]; b.mr = [0, 0, 0, 0]; b.lmScared = b.mScared || 0; b.mScared = 0; b.lastIncome = b.income; b.income = 0; }
       this.spend('upkeep', upkeep);
       if (this.loan > 0) this.spend('interest', Math.round(this.loan * 0.01));
       const f = this.fin;
@@ -1179,6 +1184,11 @@
         this.failed = true;
         this.emit({ k: 'fail' });
       }
+    }
+    tooIntenseShare(b) {
+      const d = this.rdef(b); let n = 0;
+      for (const g of this.guests) if (d.int > g.tolMax + 0.6) n++;
+      return this.guests.length ? n / this.guests.length : 0;
     }
     bestCustomExc() { let m = 0; for (const b of this.rides) if (b.tt && b.done) m = Math.max(m, b.cdef.exc); return m; }
     deadlineText() {

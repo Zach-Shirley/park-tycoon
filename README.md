@@ -10,8 +10,9 @@ Play: https://zach-shirley.github.io/park-tycoon/
 - Later parks start on a small plot: buy more land in 4×4 plots, each dearer than the last
 - Prices, upkeep and wages rise every year; rides lose their shine with age until you refurbish them
 - Day and night, and rain: outdoor rides empty out while covered ones keep running, and umbrella stands sell
-- Custom Coaster: place a station, lay the track piece by piece (turns, chain-lift climbs, drops, loops, tunnels), or let it finish the loop for you. Track 2+ high passes over paths and tunnels go under them. Drops, hills, loops and turns set its excitement and intensity
+- Custom Coaster: place a station, lay the track piece by piece (level, climbing and dropping turns, chain-lift climbs, drops, loops, tunnels), or let it finish the loop for you. Track 2+ high passes over paths and tunnels go under them. Drops, hills, loops and turns set its excitement and intensity
 - Coaster Canyon scenario (unlocks after Tight Budget): coaster fans flock to a great home-built coaster, and the goal needs one with excitement 7+
+- Ride panels show what riders thought (loved it, fine, too intense, dull) and how many guests found a ride too intense to try
 - The park earns while you are away at half its usual net rate, for up to 8 hours (and at most one in-game year of profit)
 - 25 achievements; saves in localStorage (keys start with `park-tycoon:`)
 

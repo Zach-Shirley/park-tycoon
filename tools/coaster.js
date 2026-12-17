@@ -35,13 +35,17 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
     await p.waitForTimeout(300);
     // lift hill, turn, drop, a camel hill, then auto-finish
     // climb, cross a path high up, drop, loop, tunnel under a second path
-    const seq = ['0,1', '0,1', '0,1', '0,1', '0,0', '0,0', '0,-1', '0,-1', '0,-1', '0,-1', '3,0', '4,0', '0,0'];
+    const seq = ['0,1', '0,1', '0,1', '0,1', '0,0', '0,0', '0,-1', '0,-1', '0,-1', '0,-1', '3,0', '4,0', '0,0', '1,1', '2,-1'];
     for (const s of seq) { const [tt, dh] = s.split(','); await tap(`#panel [data-act=trk][data-t="${tt}"][data-dh="${dh}"]`); await p.waitForTimeout(60); }
     await p.screenshot({ path: `shots/coaster-${d}-building.png` });
-    const mid = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return [c.track.length, c.cdef.exc, c.cdef.int, c.track.map(x => x.t).join(''), __pt.park.over[__pt.park.idx(c.x + 9, c.y)] === c.id, __pt.park.over[__pt.park.idx(c.x + 15, c.y)] === c.id, !!__pt.park.path[__pt.park.idx(c.x + 15, c.y)]]; });
+    const mid = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return [c.track.length, c.cdef.exc, c.cdef.int, c.track.map(x => x.t + ':' + x.dh).join(' '), __pt.park.over[__pt.park.idx(c.x + 9, c.y)] === c.id, __pt.park.over[__pt.park.idx(c.x + 15, c.y)] === c.id, !!__pt.park.path[__pt.park.idx(c.x + 15, c.y)]]; });
     await tap('#panel [data-act=trkAuto]'); await p.waitForTimeout(300);
     const done = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return { loops: c.cdef.loops, tunnels: c.cdef.tunnels, pieces: c.track.length, done: c.done, open: c.open, connected: c.connected, exc: c.cdef.exc, int: c.cdef.int, cyc: c.cdef.cyc }; });
     await p.evaluate(() => __pt.step(90)); await p.waitForTimeout(200);
+    if (!t) await p.mouse.move(5, 400); // the panel holds still while hovered
+    await p.evaluate(() => __pt.step(0.05)); await p.waitForTimeout(1200);
+    const feedback = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return [...document.querySelectorAll('#panel .muted')].map(e => e.textContent).filter(t => /Riders said|Too intense/.test(t)).concat([JSON.stringify({ g: __pt.park.guests.length, mr: c.mr, lmr: c.lmr, t: Math.round(__pt.park.t), ref: document.querySelector('#panel h3') && document.querySelector('#panel h3').textContent })]); });
+    await p.screenshot({ path: `shots/coaster-${d}-panel.png` });
     // catch a train mid-run for the screenshot
     await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); for (let k = 0; k < 400 && !(c.phase === 'run' && c.runT > c.cdef.cyc * 0.3); k++) __pt.step(0.1); __pt.paused = true; });
     await tap('#panel [data-act=close]').catch(() => {});
@@ -56,7 +60,7 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await p.reload(); await p.waitForTimeout(600);
     const after = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return c ? [c.track.length, c.done, c.open, c.cdef.exc] : null; });
-    console.log(d, JSON.stringify({ placed, mid, done, riders, after }));
+    console.log(d, JSON.stringify({ placed, mid, done, riders, after, feedback }));
     await ctx.close();
   }
   console.log('errors', errs);

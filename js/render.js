@@ -19,7 +19,7 @@
     emojiCache.set(key, c);
     return c;
   }
-  const THOUGHT_EMOJI = { hungry: '🍔', thirsty: '🥤', toilet: '🚻', tired: '😴', wow: '🤩', happy: '😊', sick: '🤢', woozy: '😵', pricey: '💸', queue: '⏳', broken: '🔧', litter: '🗑️', angry: '😠', bored: '😐', pretty: '🌸', broke: '👛', yum: '😋', relief: '😌', rested: '🙂', crowded: '😣', rain: '☔', dry: '☂️', scared: '😨', lost: '❓' };
+  const THOUGHT_EMOJI = { hungry: '🍔', thirsty: '🥤', toilet: '🚻', tired: '😴', wow: '🤩', happy: '😊', sick: '🤢', woozy: '😵', pricey: '💸', queue: '⏳', broken: '🔧', litter: '🗑️', angry: '😠', bored: '😐', pretty: '🌸', broke: '👛', yum: '😋', relief: '😌', rested: '🙂', crowded: '😣', rain: '☔', dry: '☂️', scared: '😨', intense: '😱', dull: '🥱', lost: '❓' };
   const STALL_ICON = { burger: '🍔', cup: '🥤', cone: '🍦', pizza: '🍕', gift: '🎁', umbrella: '☂️', wc: '🚻', aid: '⛑️' };
 
   function hash(i) { i = (i ^ 61) ^ (i >>> 16); i = i + (i << 3); i = i ^ (i >>> 4); i = Math.imul(i, 0x27d4eb2d); i = i ^ (i >>> 15); return (i >>> 0) / 4294967296; }
@@ -89,6 +89,7 @@
       }
       return;
     }
+    const banked = (t.t === 1 || t.t === 2) && t.E - Math.min(t.h0, t.h1) >= 3;
     if (hm > 0) {
       c.strokeStyle = '#7d8794'; c.lineWidth = 2.2;
       c.beginPath(); c.moveTo(mx - 4, my + 2); c.lineTo(mx - 1, my - mh); c.moveTo(mx + 4, my + 2); c.lineTo(mx + 1, my - mh); c.stroke();
@@ -112,6 +113,12 @@
       c.strokeStyle = sc; c.lineWidth = w;
       c.beginPath();
       for (let k = 0; k <= steps; k++) { const [x, y, h] = trackPt(t, k / steps); if (k === 0) c.moveTo(x, y - h - off); else c.lineTo(x, y - h - off); }
+      c.stroke();
+    }
+    if (banked) { // fast turns lean in: a raised outer rail
+      c.strokeStyle = shade(col, -0.3); c.lineWidth = 2;
+      c.beginPath();
+      for (let k = 0; k <= steps; k++) { const [x, y, h] = trackPt(t, k / steps); if (k === 0) c.moveTo(x, y - h - 4); else c.lineTo(x, y - h - 4); }
       c.stroke();
     }
     c.lineCap = 'butt';

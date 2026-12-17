@@ -330,6 +330,12 @@
             <div><span>Age</span><b>${age.toFixed(1)} yr</b></div><div><span>Inspected</span><b>${insp < 0.1 ? 'just now' : insp.toFixed(1) + ' mo ago'}</b></div></div>`;
           const fade = 1 - Math.max(0.55, 1 - age * 0.11);
           if (fade > 0.04) h += `<div class="muted">🕰️ Age has worn excitement down ${Math.round(fade * 100)}% and raised upkeep. Refurbish to make it new again.</div>`;
+          const mr = b.mr || [0, 0, 0, 0], lmr = b.lmr || [0, 0, 0, 0];
+          const rx = mr.map((v, k) => v + lmr[k]), rt = rx.reduce((a, v) => a + v, 0);
+          if (rt) h += `<div class="muted">Riders said (this + last month): 🤩 ${rx[0]} loved it · 🙂 ${rx[1]} fine · 😱 ${rx[2]} too intense · 🥱 ${rx[3]} dull</div>`;
+          const sc = (b.mScared || 0) + (b.lmScared || 0);
+          const share = p.tooIntenseShare(b);
+          if (share > 0.03) h += `<div class="muted">😨 Too intense for about ${Math.round(share * 100)}% of the guests here now${sc ? `; ${sc} looked and walked away` : ''}.${d.custom && share > 0.4 ? ' Smaller drops, fewer loops and hills bring it down.' : ''}</div>`;
           if (b.excBonus > 0.05) h += `<div class="muted">🌸 Scenery nearby adds ${Math.round(b.excBonus * 15)}% excitement.</div>`;
         } else {
           h += `<div class="grid"><div><span>Queue</span><b>${b.queue.length}</b></div><div><span>Served this mo</span><b>${b.monthRiders}</b></div>
@@ -424,7 +430,7 @@
     for (const t of el.querySelectorAll('[data-thumb]')) t.appendChild(R.thumb(t.dataset.thumb, 44));
   }
   function mergeCounts(a, b) { const o = Object.assign({}, b); for (const k in a) o[k] = (o[k] || 0) + a[k]; return o; }
-  const THOUGHT_TEXT = { hungry: "I'm hungry", thirsty: "I'm thirsty", toilet: 'Need a restroom', tired: "I'm tired", wow: 'That was amazing!', happy: 'Having fun', sick: 'I feel sick', woozy: 'So dizzy', pricey: 'Too expensive', queue: 'Queue too long', broken: 'Ride broke down', litter: 'So much litter', angry: "I'm going home", bored: 'Nothing to do', pretty: 'What a pretty park', broke: 'Out of money', yum: 'Tasty!', relief: 'Phew', rested: 'Feeling better', crowded: 'Too crowded', rain: "It's raining", dry: 'Nice and dry', scared: 'Rides look too scary', lost: "I'm lost" };
+  const THOUGHT_TEXT = { hungry: "I'm hungry", thirsty: "I'm thirsty", toilet: 'Need a restroom', tired: "I'm tired", wow: 'That was amazing!', happy: 'Having fun', sick: 'I feel sick', woozy: 'So dizzy', pricey: 'Too expensive', queue: 'Queue too long', broken: 'Ride broke down', litter: 'So much litter', angry: "I'm going home", bored: 'Nothing to do', pretty: 'What a pretty park', broke: 'Out of money', yum: 'Tasty!', relief: 'Phew', rested: 'Feeling better', crowded: 'Too crowded', rain: "It's raining", dry: 'Nice and dry', scared: 'Rides look too scary', intense: 'That was too intense!', dull: 'That was dull', lost: "I'm lost" };
   function thoughtText(k) { return THOUGHT_TEXT[k] || k; }
 
   $('#panel').addEventListener('click', (e) => {
@@ -478,7 +484,7 @@
       const e = p.trackEnd(b);
       const plan = p.autoFinishPlan(b);
       const pc = (dh) => money(p.trackPieceCost(dh));
-      h += `<p class="muted">Lay track from the yellow square. It has to come back into the left end of the station, heading right, at ground level. ⤴ climbs on a chain lift; ⤵ drops. Track 2+ high can pass over paths, and tunnels go under them. Loops need a drop of 3+ first. Big drops, hills and loops thrill; too many make it too intense.</p>`;
+      h += `<p class="muted">Lay track from the yellow square. It has to come back into the left end of the station, heading right, at ground level. ⤴ climbs on a chain lift; ⤵ drops. Turns can climb or drop too, and turns taken at speed bank. Track 2+ high can pass over paths, and tunnels go under them. Loops need a drop of 3+ first. Big drops, hills and loops thrill; too many make it too intense.</p>`;
       h += `<div class="trk">
         <button class="btn" data-act="trk" data-t="1" data-dh="0" title="Left (← key)">↰<small>Left</small></button>
         <button class="btn" data-act="trk" data-t="0" data-dh="0" title="Straight (↑ key)">↑<small>Straight</small></button>
@@ -488,6 +494,10 @@
         <button class="btn" data-act="trk" data-t="3" data-dh="0" title="Loop (L): needs a drop of 3+ before it">➰<small>Loop</small></button>
         <button class="btn" data-act="trk" data-t="4" data-dh="0" title="Tunnel (T): ground level, can pass under paths">🕳️<small>Tunnel</small></button>
         <button class="btn" data-act="trkUndo" title="Undo (Backspace)">⌫<small>Undo</small></button>
+        <button class="btn" data-act="trk" data-t="1" data-dh="1" title="Climbing left (Q)">↰<small>Left ⤴</small></button>
+        <button class="btn" data-act="trk" data-t="2" data-dh="1" title="Climbing right (E)">↱<small>Right ⤴</small></button>
+        <button class="btn" data-act="trk" data-t="1" data-dh="-1" title="Dropping left (Shift+←)">↰<small>Left ⤵</small></button>
+        <button class="btn" data-act="trk" data-t="2" data-dh="-1" title="Dropping right (Shift+→)">↱<small>Right ⤵</small></button>
       </div>`;
       h += `<div class="muted">Pieces <b>${b.track.length}</b> · height <b>${e.h}</b> · ${pc(0)} a piece, ${pc(1)} uphill · speed ${p.trackSpeed(b)}</div>`;
       if (b.track.length) h += `<div class="muted">So far: excitement <b>${d.exc.toFixed(1)}</b>, intensity <b>${d.int.toFixed(1)}</b></div>`;
@@ -699,7 +709,7 @@
     if (!park || !$('#modal').classList.contains('hidden')) return;
     const tb = panel && panel.kind === 'building' && panel.ref.tt && !panel.ref.done ? panel.ref : null;
     if (tb) {
-      const m = { ArrowLeft: [1, 0], ArrowUp: [0, 0], ArrowRight: [2, 0], u: [0, 1], U: [0, 1], j: [0, -1], J: [0, -1], l: [3, 0], L: [3, 0], t: [4, 0], T: [4, 0] }[e.key];
+      const m = e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? [e.key === 'ArrowLeft' ? 1 : 2, -1] : { q: [1, 1], Q: [1, 1], e: [2, 1], E: [2, 1], ArrowLeft: [1, 0], ArrowUp: [0, 0], ArrowRight: [2, 0], u: [0, 1], U: [0, 1], j: [0, -1], J: [0, -1], l: [3, 0], L: [3, 0], t: [4, 0], T: [4, 0] }[e.key];
       if (m) { e.preventDefault(); trackResult(tb, park.addTrack(tb, m[0], m[1])); renderPanel(); updateHud(); return; }
       if (e.key === 'Backspace') { e.preventDefault(); if (park.undoTrack(tb) === 'ok') A.play('remove'); renderPanel(); updateHud(); return; }
     }
