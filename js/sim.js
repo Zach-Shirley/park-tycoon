@@ -1308,7 +1308,7 @@
     }
     toSave() {
       const bs = [];
-      for (const b of this.buildings.values()) bs.push([b.id, b.type, b.x, b.y, b.price, b.open ? 1 : 0, Math.round(b.built), b.broken ? 1 : 0, Math.round(b.lastInspect), Math.round(b.totalIncome), b.riders_total, b.natural ? 1 : 0, b.paid || 0].concat(b.track ? [b.track.map(pc => String.fromCharCode(48 + pc.t * 3 + pc.dh + 1)).join('')] : []));
+      for (const b of this.buildings.values()) bs.push([b.id, b.type, b.x, b.y, b.price, b.open ? 1 : 0, Math.round(b.built), b.broken ? 1 : 0, Math.round(b.lastInspect), Math.round(b.totalIncome), b.riders_total, b.natural ? 1 : 0, b.paid || 0, b.track ? b.track.map(pc => String.fromCharCode(48 + pc.t * 3 + pc.dh + 1)).join('') : 0].concat(b.mr || b.lmr || b.mScared || b.lmScared ? [(b.mr || [0, 0, 0, 0]).concat(b.lmr || [0, 0, 0, 0], [b.mScared || 0, b.lmScared || 0])] : []));
       return {
         v: SAVE_VERSION, scn: this.scn.id, savedAt: Date.now(),
         terrain: rleEncode(this.terrain), path: rleEncode(this.path), item: rleEncode(this.item),
@@ -1338,6 +1338,7 @@
         p.nextId = id;
         const b = p.addBuilding(type, x, y, !!natural);
         if (DEFS[type].custom) { b.track = String(a[13] || '').split('').map(ch => { const v = ch.charCodeAt(0) - 48; return { t: Math.floor(v / 3), dh: (v % 3) - 1 }; }); b.openWhenDone = false; p.refreshTrack(b); b.openWhenDone = true; }
+        if (Array.isArray(a[14]) && a[14].length >= 10) { const r = a[14]; b.mr = r.slice(0, 4); b.lmr = r.slice(4, 8); b.mScared = r[8]; b.lmScared = r[9]; }
         b.price = price; b.open = !!open; b.built = built; b.broken = !!broken; b.brokeAt = o.t || 0; b.lastInspect = lastInspect; b.totalIncome = totalIncome || 0; b.riders_total = rt || 0; b.paid = paid || 0;
       }
       p.nextId = Math.max(p.nextId, o.nextId || 1);
@@ -1365,6 +1366,8 @@
         const count = Math.min(o.guests || 0, 2500);
         for (let k = 0; k < count; k++) p.spawnGuest(true);
       }
+      // guests already counted as scared off a ride stay counted
+      for (const g of p.guests) for (const b of p.rides) if (p.rdef(b).int > g.tolMax + 0.6) { if (!g.sc) g.sc = {}; g.sc[b.id] = 1; }
       p.computeTarget();
       return p;
     }

@@ -313,12 +313,14 @@
       } else {
         if (b.tt) h += trackPanel(p, b, d);
         if (!b.connected) h += `<p class="muted">⚠️ Guests can't reach this. Lay a path from the park to the tile in front of it (the bottom side works best).</p>`;
-        if (d.cat !== 'aid') {
+        const building = b.tt && !b.done;
+        if (d.cat !== 'aid' && !building) {
           const val = d.cat === 'ride' ? p.rideValue(b) : p.stallValue(b);
           h += `<div class="row"><span>${d.cat === 'ride' ? 'Ticket price' : 'Price'}</span><div class="stepper"><button data-act="price-">−</button><b>${money(b.price)}</b><button data-act="price+">+</button></div></div>`;
           h += `<div class="muted">Guests think it's worth about <b>${money(Math.round(val * 10) / 10)}</b>. ${b.price > val * 1.4 ? '<span class="neg">Most will refuse at this price.</span>' : b.price > val ? 'Some will grumble.' : 'Good value.'}</div>`;
         }
-        if (d.cat === 'ride') {
+        if (building) { /* stats come once the loop is finished */ }
+        else if (d.cat === 'ride') {
           const ex = p.effExc(b);
           h += `<div class="need"><span>Excitement</span>${bar(ex * 10, '#ffb347')}<span>${ex.toFixed(1)}</span></div>`;
           h += `<div class="need"><span>Intensity</span>${bar(d.int * 10, '#ff6b8b')}<span>${d.int.toFixed(1)}</span></div>`;
@@ -335,7 +337,7 @@
           if (rt) h += `<div class="muted">Riders said (this + last month): 🤩 ${rx[0]} loved it · 🙂 ${rx[1]} fine · 😱 ${rx[2]} too intense · 🥱 ${rx[3]} dull</div>`;
           const sc = (b.mScared || 0) + (b.lmScared || 0);
           const share = p.tooIntenseShare(b);
-          if (share > 0.03) h += `<div class="muted">😨 Too intense for about ${Math.round(share * 100)}% of the guests here now${sc ? `; ${sc} looked and walked away` : ''}.${d.custom && share > 0.4 ? ' Smaller drops, fewer loops and hills bring it down.' : ''}</div>`;
+          if (share > 0.03 && p.guests.length >= 15) h += `<div class="muted">😨 Too intense for about ${Math.round(share * 100)}% of the guests here now${sc ? `; ${sc} looked and walked away` : ''}.${d.custom && share > 0.4 ? ' Smaller drops, fewer loops and hills bring it down.' : ''}</div>`;
           if (b.excBonus > 0.05) h += `<div class="muted">🌸 Scenery nearby adds ${Math.round(b.excBonus * 15)}% excitement.</div>`;
         } else {
           h += `<div class="grid"><div><span>Queue</span><b>${b.queue.length}</b></div><div><span>Served this mo</span><b>${b.monthRiders}</b></div>
@@ -447,6 +449,8 @@
       case 'price+': b.price = Math.min(99, Math.round((b.price + (b.price >= 20 ? 1 : 0.5)) * 2) / 2); break;
       case 'toggle': if (b.tt && !b.done) { toast('Finish the track first: it has to loop back into the station.'); break; } b.open = !b.open; break;
       case 'trk': res = p.addTrack(b, +t.dataset.t, +t.dataset.dh); trackResult(b, res); if (res !== 'cash') res = null; break;
+      case 'trkTab': trkTab = +k; break;
+      case 'trkHelp': { const b2 = panel.ref; trkHelp = !(trkHelp === null ? !b2.track.length : trkHelp); break; }
       case 'trkUndo': res = p.undoTrack(b); if (res === 'ok') { A.play('remove'); res = null; } else { toast('Nothing to remove.'); res = null; } break;
       case 'trkAuto': res = p.autoFinish(b); if (res === 'blocked') { A.play('error'); toast("Can't find a clear way back. Undo a few pieces or clear space, and come down to the ground first if you're high up."); res = null; } else if (res === 'ok') trackResult(b, 'ok'); break;
       case 'trkEdit': if (confirm('Edit the track? The coaster closes until you finish the loop again.')) { p.undoTrack(b); } break;
@@ -478,26 +482,33 @@
     if (res === 'cash') { A.play('error'); toast('Not enough cash.'); } else if (act !== 'buy') A.play('click');
     renderPanel(); updateHud();
   });
+  let trkTab = 1, trkHelp = null;
   function trackPanel(p, b, d) {
     let h = '';
     if (!b.done) {
       const e = p.trackEnd(b);
       const plan = p.autoFinishPlan(b);
       const pc = (dh) => money(p.trackPieceCost(dh));
-      h += `<p class="muted">Lay track from the yellow square. It has to come back into the left end of the station, heading right, at ground level. ⤴ climbs on a chain lift; ⤵ drops. Turns can climb or drop too, and turns taken at speed bank. Track 2+ high can pass over paths, and tunnels go under them. Loops need a drop of 3+ first. Big drops, hills and loops thrill; too many make it too intense.</p>`;
-      h += `<div class="trk">
-        <button class="btn" data-act="trk" data-t="1" data-dh="0" title="Left (← key)">↰<small>Left</small></button>
-        <button class="btn" data-act="trk" data-t="0" data-dh="0" title="Straight (↑ key)">↑<small>Straight</small></button>
-        <button class="btn" data-act="trk" data-t="2" data-dh="0" title="Right (→ key)">↱<small>Right</small></button>
-        <button class="btn" data-act="trk" data-t="0" data-dh="1" title="Up (U)">⤴<small>Up</small></button>
-        <button class="btn" data-act="trk" data-t="0" data-dh="-1" title="Down (J)">⤵<small>Down</small></button>
-        <button class="btn" data-act="trk" data-t="3" data-dh="0" title="Loop (L): needs a drop of 3+ before it">➰<small>Loop</small></button>
-        <button class="btn" data-act="trk" data-t="4" data-dh="0" title="Tunnel (T): ground level, can pass under paths">🕳️<small>Tunnel</small></button>
-        <button class="btn" data-act="trkUndo" title="Undo (Backspace)">⌫<small>Undo</small></button>
-        <button class="btn" data-act="trk" data-t="1" data-dh="1" title="Climbing left (Q)">↰<small>Left ⤴</small></button>
-        <button class="btn" data-act="trk" data-t="2" data-dh="1" title="Climbing right (E)">↱<small>Right ⤴</small></button>
-        <button class="btn" data-act="trk" data-t="1" data-dh="-1" title="Dropping left (Shift+←)">↰<small>Left ⤵</small></button>
-        <button class="btn" data-act="trk" data-t="2" data-dh="-1" title="Dropping right (Shift+→)">↱<small>Right ⤵</small></button>
+      const showHelp = trkHelp === null ? !b.track.length : trkHelp;
+      if (showHelp) h += `<p class="muted trkhelp">Lay track from the yellow square. It has to come back into the left end of the station, heading right, at ground level. ⤴ climbs on a chain lift; ⤵ drops. Turns can climb or drop too, and turns taken at speed bank. Track 2+ high can pass over paths, and tunnels go under them. Loops need a drop of 3+ first. Big drops, hills and loops thrill; too many make it too intense.</p>`;
+      h += `<div class="trkbar">
+        <button class="tabb ${trkTab === 1 ? 'on' : ''}" data-act="trkTab" data-k="1">Basic</button>
+        <button class="tabb ${trkTab === 2 ? 'on' : ''}" data-act="trkTab" data-k="2">Turns & tricks</button>
+        <button class="tabb" data-act="trkHelp">${showHelp ? 'Hide help' : '❓ Help'}</button>
+        <button class="btn undo" data-act="trkUndo" title="Undo (Backspace)">⌫ Undo</button>
+      </div>`;
+      h += `<div class="trk tab-${trkTab}">
+        <button class="btn g1" data-act="trk" data-t="1" data-dh="0" title="Left (← key)">↰<small>Left</small></button>
+        <button class="btn g1" data-act="trk" data-t="0" data-dh="0" title="Straight (↑ key)">↑<small>Straight</small></button>
+        <button class="btn g1" data-act="trk" data-t="2" data-dh="0" title="Right (→ key)">↱<small>Right</small></button>
+        <button class="btn g1" data-act="trk" data-t="0" data-dh="1" title="Up (U)">⤴<small>Up</small></button>
+        <button class="btn g1" data-act="trk" data-t="0" data-dh="-1" title="Down (J)">⤵<small>Down</small></button>
+        <button class="btn g2" data-act="trk" data-t="3" data-dh="0" title="Loop (L): needs a drop of 3+ before it">➰<small>Loop</small></button>
+        <button class="btn g2" data-act="trk" data-t="4" data-dh="0" title="Tunnel (T): ground level, can pass under paths">🕳️<small>Tunnel</small></button>
+        <button class="btn g2" data-act="trk" data-t="1" data-dh="1" title="Climbing left (Q)">↰<small>Left ⤴</small></button>
+        <button class="btn g2" data-act="trk" data-t="2" data-dh="1" title="Climbing right (E)">↱<small>Right ⤴</small></button>
+        <button class="btn g2" data-act="trk" data-t="1" data-dh="-1" title="Dropping left (Shift+←)">↰<small>Left ⤵</small></button>
+        <button class="btn g2" data-act="trk" data-t="2" data-dh="-1" title="Dropping right (Shift+→)">↱<small>Right ⤵</small></button>
       </div>`;
       h += `<div class="muted">Pieces <b>${b.track.length}</b> · height <b>${e.h}</b> · ${pc(0)} a piece, ${pc(1)} uphill · speed ${p.trackSpeed(b)}</div>`;
       if (b.track.length) h += `<div class="muted">So far: excitement <b>${d.exc.toFixed(1)}</b>, intensity <b>${d.int.toFixed(1)}</b></div>`;

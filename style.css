@@ -70,6 +70,11 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 #panel .grid span { opacity: 0.72; }
 #panel .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 #panel .trk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 8px 0 6px; }
+#panel .trkbar { display: flex; gap: 5px; align-items: center; margin-top: 8px; }
+#panel .trkbar .tabb { display: none; padding: 5px 9px; border-radius: 9px; background: rgba(255,255,255,0.07); font-size: 12px; font-weight: 700; }
+#panel .trkbar .tabb[data-act=trkHelp] { display: inline-block; }
+#panel .trkbar .tabb.on { background: #e0475f; }
+#panel .trkbar .undo { margin-left: auto; padding: 5px 10px; font-size: 12px; }
 #panel .trk .btn { padding: 6px 2px; font-size: 20px; line-height: 1.05; display: flex; flex-direction: column; align-items: center; }
 #panel .trk .btn small { font-size: 10px; font-weight: 600; opacity: 0.8; }
 #panel .btn[disabled] { opacity: 0.45; pointer-events: none; }
@@ -124,6 +129,11 @@ table.fin tr.tot td { font-weight: 800; border-top: 1px solid rgba(255,255,255,0
 #paused { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); font-size: 30px; font-weight: 900; letter-spacing: 6px; color: rgba(255,255,255,0.85); text-shadow: 0 3px 12px rgba(0,0,0,0.6); pointer-events: none; z-index: 3; }
 
 @media (max-width: 640px) {
+  #panel .trkbar .tabb { display: inline-block; }
+  #panel .trk { grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 6px 0 4px; }
+  #panel .trk .btn { font-size: 17px; padding: 5px 0; }
+  #panel .trk .btn small { font-size: 9px; }
+  #panel .trk.tab-1 .g2, #panel .trk.tab-2 .g1 { display: none; }
   #coach { top: calc(122px + env(safe-area-inset-top)); font-size: 13px; padding: 8px 12px; }
   #panel { left: 6px; right: 6px; width: auto; top: auto; bottom: calc(66px + env(safe-area-inset-bottom)); max-height: 56%; border-radius: 16px 16px 12px 12px; }
   .stat { padding: 5px 7px; font-size: 13px; }

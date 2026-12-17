@@ -36,8 +36,14 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
     // lift hill, turn, drop, a camel hill, then auto-finish
     // climb, cross a path high up, drop, loop, tunnel under a second path
     const seq = ['0,1', '0,1', '0,1', '0,1', '0,0', '0,0', '0,-1', '0,-1', '0,-1', '0,-1', '3,0', '4,0', '0,0', '1,1', '2,-1'];
-    for (const s of seq) { const [tt, dh] = s.split(','); await tap(`#panel [data-act=trk][data-t="${tt}"][data-dh="${dh}"]`); await p.waitForTimeout(60); }
+    for (const s of seq) {
+      const [tt, dh] = s.split(',');
+      const sel = `#panel [data-act=trk][data-t="${tt}"][data-dh="${dh}"]`;
+      if (!(await p.locator(sel).isVisible())) { await tap(`#panel [data-act=trkTab][data-k="${+tt >= 3 || (+tt && +dh) ? 2 : 1}"]`); await p.waitForTimeout(60); }
+      await tap(sel); await p.waitForTimeout(60);
+    }
     await p.screenshot({ path: `shots/coaster-${d}-building.png` });
+    await tap('#panel [data-act=trkTab][data-k="1"]').catch(() => {});
     const mid = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return [c.track.length, c.cdef.exc, c.cdef.int, c.track.map(x => x.t + ':' + x.dh).join(' '), __pt.park.over[__pt.park.idx(c.x + 9, c.y)] === c.id, __pt.park.over[__pt.park.idx(c.x + 15, c.y)] === c.id, !!__pt.park.path[__pt.park.idx(c.x + 15, c.y)]]; });
     await tap('#panel [data-act=trkAuto]'); await p.waitForTimeout(300);
     const done = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return { loops: c.cdef.loops, tunnels: c.cdef.tunnels, pieces: c.track.length, done: c.done, open: c.open, connected: c.connected, exc: c.cdef.exc, int: c.cdef.int, cyc: c.cdef.cyc }; });
@@ -56,11 +62,12 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
     await p.screenshot({ path: `shots/coaster-${d}-close.png` });
     const riders = await p.evaluate(() => [...__pt.park.buildings.values()].find(b => b.type === 'custom').riders_total);
     await p.evaluate(() => __pt.savePark ? __pt.savePark() : null);
+    const reactBefore = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return JSON.stringify(c.mr) + JSON.stringify(c.lmr) + c.mScared; });
     await p.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await p.reload(); await p.waitForTimeout(600);
-    const after = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return c ? [c.track.length, c.done, c.open, c.cdef.exc] : null; });
-    console.log(d, JSON.stringify({ placed, mid, done, riders, after, feedback }));
+    const after = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return c ? [c.track.length, c.done, c.open, c.cdef.exc, JSON.stringify(c.mr) + JSON.stringify(c.lmr) + c.mScared] : null; });
+    console.log(d, JSON.stringify({ placed, mid, done, riders, after, reactBefore, feedback: feedback.slice(0, 2) }));
     await ctx.close();
   }
   console.log('errors', errs);
