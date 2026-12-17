@@ -80,7 +80,8 @@
     { id: 's4', name: 'Forest Clearing', w: 46, h: 40, cash: 16000, goalGuests: 650, goalRating: 770, years: 3, wealth: 1.2, own: [20, 18], land: 50, trees: 260, ponds: 2, river: false, seed: 41, blurb: 'Dense woods. Clearing costs money, but beauty is free.' },
     { id: 's5', name: 'Lakeside Resort', w: 50, h: 44, cash: 20000, goalGuests: 800, goalRating: 800, years: 7, wealth: 1.35, own: [22, 18], land: 80, trees: 120, ponds: 0, lake: true, river: false, seed: 53, blurb: 'Wealthy visitors expect a beautiful lakeside park.' },
     { id: 's6', name: 'Grand Park', w: 58, h: 50, cash: 25000, goalGuests: 1200, goalRating: 820, years: 9, wealth: 1.5, own: [24, 18], land: 110, trees: 160, ponds: 3, river: true, seed: 67, blurb: 'The big one. Build the region\'s favorite park.' },
-    { id: 'sandbox', name: 'Sandbox', w: 60, h: 52, cash: 1000000, goalGuests: 0, goalRating: 0, years: 0, wealth: 1.4, trees: 60, ponds: 2, river: false, seed: 99, sandbox: true, blurb: 'A million dollars, a big field and no deadline.' },
+    { id: 'sandbox', name: 'Sandbox: Meadow', w: 60, h: 52, cash: 1000000, goalGuests: 0, goalRating: 0, years: 0, wealth: 1.4, trees: 60, ponds: 2, river: false, seed: 99, sandbox: true, blurb: 'A million dollars, a big field and no deadline.' },
+    { id: 'sandbox2', name: 'Sandbox: Lakeland', w: 64, h: 56, cash: 1000000, goalGuests: 0, goalRating: 0, years: 0, wealth: 1.4, trees: 220, ponds: 4, lake: true, river: true, seed: 131, sandbox: true, blurb: 'A lake, a winding river and thick woods. Bridges and shorelines, no deadline.' },
   ];
 
   const FIRST = ['Ava','Ben','Cleo','Dev','Eli','Fay','Gus','Hana','Ivo','Jade','Kai','Lena','Milo','Nia','Owen','Pia','Quin','Rosa','Sam','Tia','Uma','Vic','Wes','Xia','Yuri','Zoe','Ada','Bo','Cal','Dina','Ezra','Finn','Gia','Hugo','Iris','Joel','Kira','Leo','Maya','Ned','Ola','Pete','Rhea','Sol','Theo','Una','Vera','Will'];

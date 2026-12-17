@@ -4,7 +4,7 @@ An amusement park management sim for the browser. Lay paths, place rides, food s
 
 Play: https://zach-shirley.github.io/park-tycoon/
 
-- Six scenarios with goals ("X guests and rating Y by the end of year Z") plus a sandbox
+- Six scenarios with goals ("X guests and rating Y by the end of year Z") plus two sandbox maps (Meadow and Lakeland)
 - 13 rides, 5 stalls, facilities, path items and 8 kinds of scenery, all drawn in code
 - Guests pathfind on the path network, queue, ride, eat, litter, get sick and go home
 - Later parks start on a small plot: buy more land in 4×4 plots, each dearer than the last
