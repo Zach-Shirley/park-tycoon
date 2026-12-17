@@ -92,11 +92,11 @@ function runBot(scnId, maxYears, skill, log) {
       if ((x + y) % 4 === 0) { p.build('bin', x, y); n++; } else if ((x + y) % 4 === 2 && skill > 0.3) { p.build('bench', x, y); n++; }
     }
     // research: buy the cheapest locked ride when comfortable
-    const list = p.researchList().filter(r => !r.owned);
+    const list = p.researchList().filter(r => !r.owned && r.key !== 'custom');
     const nextR = list[0];
     if (nextR && p.cash > nextR.cost * (1.4 - skill * 0.3) + 1500) p.buyResearch(nextR.key);
     // rides: best-value affordable, prefer new types
-    const rideTypes = Object.keys(DEFS).filter(k => DEFS[k].cat === 'ride' && p.unlocked.has(k));
+    const rideTypes = Object.keys(DEFS).filter(k => DEFS[k].cat === 'ride' && !DEFS[k].custom && p.unlocked.has(k));
     const have = {};
     for (const b of rides) have[b.type] = (have[b.type] || 0) + 1;
     rideTypes.sort((a, b) => (DEFS[b].exc / (1 + (have[b] || 0))) - (DEFS[a].exc / (1 + (have[a] || 0))));

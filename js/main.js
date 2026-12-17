@@ -225,7 +225,7 @@
       el.className = 'card-item' + (un ? '' : ' locked') + (un && park.cash < park.costOf(type) ? ' poor' : '') + (tool && tool.type === type ? ' sel' : '');
       el.dataset.type = type;
       el.appendChild(thumb(type));
-      const info = def.cat === 'ride' ? `<span class="ex">Thrill ${def.exc.toFixed(1)} · Int ${def.int.toFixed(1)}</span>` : `<span class="ex">${esc(def.desc.split('.')[0])}</span>`;
+      const info = def.custom ? '<span class="ex">You design the track</span>' : def.cat === 'ride' ? `<span class="ex">Thrill ${def.exc.toFixed(1)} · Int ${def.int.toFixed(1)}</span>` : `<span class="ex">${esc(def.desc.split('.')[0])}</span>`;
       el.insertAdjacentHTML('beforeend', `<span class="nm">${esc(def.name)}</span>${info}<span class="cost">${un ? money(park.costOf(type)) : '🔬 ' + money(def.research)}</span>`);
       el.title = def.desc;
       d.appendChild(el);
@@ -279,6 +279,7 @@
   $('#toolchip').addEventListener('click', (e) => { if (e.target.closest('[data-act=done]')) { A.play('click'); setTool(null); } });
 
   // ---------- panels ----------
+  let panelOpenT = 0;
   function openPanel(kind, ref, tab) {
     panel = { kind, ref, tab: tab || (panel && panel.kind === kind ? panel.tab : null) };
     if (kind !== 'guest') selectedGuest = null;
@@ -298,12 +299,13 @@
     if (panel.kind === 'building') {
       const b = panel.ref;
       if (!p.buildings.has(b.id)) { closePanel(); return; }
-      const d = DEFS[b.type];
-      const status = b.broken ? '<span class="tag bad">Broken down</span>' : !b.open ? '<span class="tag warn">Closed</span>' : !b.connected ? '<span class="tag bad">No path</span>' : (d.cat === 'ride' ? (b.phase === 'run' ? '<span class="tag">Running</span>' : '<span class="tag">Loading</span>') : '<span class="tag">Open</span>');
+      const d = p.rdef(b);
+      const status = b.tt && !b.done ? '<span class="tag warn">Building track</span>' : b.broken ? '<span class="tag bad">Broken down</span>' : !b.open ? '<span class="tag warn">Closed</span>' : !b.connected ? '<span class="tag bad">No path</span>' : (d.cat === 'ride' ? (b.phase === 'run' ? '<span class="tag">Running</span>' : '<span class="tag">Loading</span>') : '<span class="tag">Open</span>');
       h += `<h3>${esc(d.name)} ${status}</h3>`;
       if (d.cat === 'scenery') {
         h += `<p class="muted">${esc(d.desc)} Beauty +${d.beauty} nearby.</p><div class="btns"><button class="btn" data-act="demolish">${b.natural ? 'Clear ($10)' : 'Remove'}</button></div>`;
       } else {
+        if (b.tt) h += trackPanel(p, b, d);
         if (!b.connected) h += `<p class="muted">⚠️ Guests can't reach this. Lay a path from the park to the tile in front of it (the bottom side works best).</p>`;
         if (d.cat !== 'aid') {
           const val = d.cat === 'ride' ? p.rideValue(b) : p.stallValue(b);
@@ -366,7 +368,7 @@
       h += `<h3>🔬 Research shop</h3><p class="muted">Buy new rides, stalls, scenery and park services. Everything bought stays unlocked in this park.</p><div class="rlist">`;
       for (const r of p.researchList()) {
         const icon = DEFS[r.key] ? '' : `<span style="font-size:26px;text-align:center">${r.cat === 'staff' ? '🐻' : '⚙️'}</span>`;
-        h += `<div class="ritem ${r.owned ? 'owned' : ''}">${DEFS[r.key] ? `<span data-thumb="${r.key}"></span>` : icon}<span><span class="nm">${esc(r.name)}</span><div class="ds">${esc(r.desc)}${DEFS[r.key] && DEFS[r.key].cat === 'ride' ? ` Thrill ${DEFS[r.key].exc}, build ${money(p.costOf(r.key))}.` : ''}</div></span>
+        h += `<div class="ritem ${r.owned ? 'owned' : ''}">${DEFS[r.key] ? `<span data-thumb="${r.key}"></span>` : icon}<span><span class="nm">${esc(r.name)}</span><div class="ds">${esc(r.desc)}${DEFS[r.key] && DEFS[r.key].custom ? ` Station ${money(p.costOf(r.key))}, then track by the piece.` : DEFS[r.key] && DEFS[r.key].cat === 'ride' ? ` Thrill ${DEFS[r.key].exc}, build ${money(p.costOf(r.key))}.` : ''}</div></span>
           ${r.owned ? '<b class="pos">✓</b>' : `<button class="btn ${p.cash >= r.cost ? 'pri' : ''}" data-act="buy" data-k="${r.key}">${money(r.cost)}</button>`}</div>`;
       }
       h += '</div>';
@@ -421,6 +423,7 @@
 
   $('#panel').addEventListener('click', (e) => {
     const t = e.target.closest('[data-act]'); if (!t || !park) return;
+    if (performance.now() - panelOpenT < 350) return; // the tap that opened the panel must not press a button in it
     A.unlock();
     const act = t.dataset.act, k = t.dataset.k;
     const p = park;
@@ -430,7 +433,11 @@
       case 'close': closePanel(); A.play('click'); return;
       case 'price-': b.price = Math.max(0, Math.round((b.price - (b.price > 20 ? 1 : 0.5)) * 2) / 2); break;
       case 'price+': b.price = Math.min(99, Math.round((b.price + (b.price >= 20 ? 1 : 0.5)) * 2) / 2); break;
-      case 'toggle': b.open = !b.open; break;
+      case 'toggle': if (b.tt && !b.done) { toast('Finish the track first: it has to loop back into the station.'); break; } b.open = !b.open; break;
+      case 'trk': res = p.addTrack(b, +t.dataset.t, +t.dataset.dh); trackResult(b, res); if (res !== 'cash') res = null; break;
+      case 'trkUndo': res = p.undoTrack(b); if (res === 'ok') { A.play('remove'); res = null; } else { toast('Nothing to remove.'); res = null; } break;
+      case 'trkAuto': res = p.autoFinish(b); if (res === 'blocked') { A.play('error'); toast("Can't find a clear way back. Undo a few pieces or clear space, and come down to the ground first if you're high up."); res = null; } else if (res === 'ok') trackResult(b, 'ok'); break;
+      case 'trkEdit': if (confirm('Edit the track? The coaster closes until you finish the loop again.')) { p.undoTrack(b); } break;
       case 'repair': res = p.callRepair(b); break;
       case 'refurb': res = p.refurbish(b); if (res === 'ok') { A.play('buy'); toast(`${DEFS[b.type].name} refurbished: good as new.`, 'good'); } break;
       case 'land': setTool({ kind: 'land' }); closePanel(); A.play('click'); return;
@@ -459,6 +466,43 @@
     if (res === 'cash') { A.play('error'); toast('Not enough cash.'); } else if (act !== 'buy') A.play('click');
     renderPanel(); updateHud();
   });
+  function trackPanel(p, b, d) {
+    let h = '';
+    if (!b.done) {
+      const e = p.trackEnd(b);
+      const plan = p.autoFinishPlan(b);
+      const pc = (dh) => money(p.trackPieceCost(dh));
+      h += `<p class="muted">Lay track from the yellow square. It has to come back into the left end of the station, heading right, at ground level. ⤴ climbs on a chain lift; ⤵ drops. Big drops and hills thrill; too many make it too intense.</p>`;
+      h += `<div class="trk">
+        <button class="btn" data-act="trk" data-t="1" data-dh="0" title="Left (← key)">↰<small>Left</small></button>
+        <button class="btn" data-act="trk" data-t="0" data-dh="0" title="Straight (↑ key)">↑<small>Straight</small></button>
+        <button class="btn" data-act="trk" data-t="2" data-dh="0" title="Right (→ key)">↱<small>Right</small></button>
+        <button class="btn" data-act="trk" data-t="0" data-dh="1" title="Up (U)">⤴<small>Up</small></button>
+        <button class="btn" data-act="trk" data-t="0" data-dh="-1" title="Down (J)">⤵<small>Down</small></button>
+        <button class="btn" data-act="trkUndo" title="Undo (Backspace)">⌫<small>Undo</small></button>
+      </div>`;
+      h += `<div class="muted">Pieces <b>${b.track.length}</b> · height <b>${e.h}</b> · ${pc(0)} a piece, ${pc(1)} uphill</div>`;
+      if (b.track.length) h += `<div class="muted">So far: excitement <b>${d.exc.toFixed(1)}</b>, intensity <b>${d.int.toFixed(1)}</b></div>`;
+      h += `<div class="btns"><button class="btn gold" data-act="trkAuto" ${plan ? '' : 'disabled'}>Finish the loop ${plan ? money(plan.cost) + ' (' + plan.plan.length + ' pieces)' : '(no clear way back)'}</button></div>`;
+    } else {
+      h += `<div class="muted">🎢 ${d.pieces} pieces · top height ${d.maxH} · biggest drop ${d.maxDrop} · ${d.crests} hill${d.crests === 1 ? '' : 's'} · ${d.turns} turns · ${d.cyc}s ride</div>`;
+      h += `<div class="btns"><button class="btn" data-act="trkEdit">Edit track</button></div>`;
+    }
+    return h;
+  }
+  function trackResult(b, res) {
+    const p = park;
+    if (res === 'ok') {
+      A.play(b.done ? 'buy' : 'path', 40);
+      const e = p.trackEnd(b);
+      if (window.innerWidth < 640) revealAbovePanel(e.x + 0.5, e.y + 0.5);
+      else { const [sx, sy] = R.worldToScreen(e.x + 0.5, e.y + 0.5); if (sx < 60 || sy < 60 || sx > R.vw - 380 || sy > R.vh - 90) { R.cam.x = e.x + 0.5 + 4; R.cam.y = e.y + 0.5; clampCam(); } }
+      if (b.done) { p.rebuildNetwork(); toast(b.connected ? `Loop complete! Excitement ${b.cdef.exc.toFixed(1)}. The coaster is open.` : 'Loop complete! Now connect the station to a path.', 'good', 3500); }
+    } else if (res === 'blocked') { A.play('error'); toast("Track can't go there: it needs clear, owned ground (no paths, rides or trees)."); }
+    else if (res === 'high') { A.play('error'); toast('That is as high as track goes.'); }
+    else if (res === 'low') { A.play('error'); toast('Already at ground level.'); }
+    else if (res === 'long') { A.play('error'); toast('That is the longest a track can be.'); }
+  }
   function researchName(k) { const r = park.researchList().find(x => x.key === k); return r ? r.name : k; }
 
   // ---------- camera & input ----------
@@ -527,7 +571,8 @@
         if (d.cat !== 'scenery' && d.cat !== 'pathitem') {
           p.rebuildNetwork();
           const b = p.buildings.get(p.occ[p.idx(bx, by)]);
-          if (b && !b.connected) toast('Built! Now connect its front to a path so guests can get in.');
+          if (b && b.tt) { panelOpenT = performance.now(); setTool(null); openPanel('building', b); selected = b; toast('Station built. Now lay the track, piece by piece, and bring it back to the station.', 'good', 4000); }
+          else if (b && !b.connected) toast('Built! Now connect its front to a path so guests can get in.');
           else toast(`${d.name} open for business!`, 'good', 1500);
         }
       }
@@ -544,6 +589,7 @@
   }
   function pickAt(sx, sy) {
     const p = park;
+    panelOpenT = performance.now();
     const [tx, ty, wx, wy] = tileAt(sx, sy);
     // guests/staff first (small targets), within 0.55 tiles of their feet/body
     let best = null, bd = 0.5;
@@ -637,6 +683,12 @@
   const keys = new Set();
   window.addEventListener('keydown', (e) => {
     if (!park || !$('#modal').classList.contains('hidden')) return;
+    const tb = panel && panel.kind === 'building' && panel.ref.tt && !panel.ref.done ? panel.ref : null;
+    if (tb) {
+      const m = { ArrowLeft: [1, 0], ArrowUp: [0, 0], ArrowRight: [2, 0], u: [0, 1], U: [0, 1], j: [0, -1], J: [0, -1] }[e.key];
+      if (m) { e.preventDefault(); trackResult(tb, park.addTrack(tb, m[0], m[1])); renderPanel(); updateHud(); return; }
+      if (e.key === 'Backspace') { e.preventDefault(); if (park.undoTrack(tb) === 'ok') A.play('remove'); renderPanel(); updateHud(); return; }
+    }
     if (e.key === 'Escape') { if (tool) setTool(null); else if (drawerCat) closeDrawer(); else closePanel(); }
     else if (e.key === ' ') { e.preventDefault(); paused = !paused; updateHud(); }
     else if (e.key === '1' || e.key === '2' || e.key === '3') { speed = [1, 2, 4][+e.key - 1]; paused = false; meta.speed = speed; saveMeta(); updateHud(); }
@@ -662,12 +714,14 @@
     const n = p.guests.length;
     if (p.stats.rides > 0) unlockAch('firstride');
     if (p.stats.served > 0) unlockAch('firstfood');
-    if (p.scn.sandbox) { if (p.rides.some(b => b.type === 'woodie' || b.type === 'looper')) unlockAch('coaster'); return; }
+    const isCoaster = b => b.type === 'woodie' || b.type === 'looper' || (b.tt && b.done);
+    if (p.rides.some(b => b.tt && b.done && b.cdef.exc >= 7)) unlockAch('designer');
+    if (p.scn.sandbox) { if (p.rides.some(isCoaster)) unlockAch('coaster'); return; }
     if (n >= 50) unlockAch('g50'); if (n >= 150) unlockAch('g150'); if (n >= 400) unlockAch('g400'); if (n >= 800) unlockAch('g800'); if (n >= 1200) unlockAch('g1200');
     if (p.rating >= 700) unlockAch('r700'); if (p.rating >= 850) unlockAch('r850');
     if (p.cash >= 50000 && !p.scn.sandbox) unlockAch('cash50k'); if (p.cash >= 500000 && !p.scn.sandbox) unlockAch('cash500k');
     if (p.rides.filter(b => b.open).length >= 10) unlockAch('rides10');
-    if (p.rides.some(b => b.type === 'woodie' || b.type === 'looper')) unlockAch('coaster');
+    if (p.rides.some(isCoaster)) unlockAch('coaster');
     if (p.researchList().every(r => r.owned) && !p.scn.sandbox) unlockAch('allresearch');
     if ((meta.repairs || 0) >= 25) unlockAch('repairs25');
     if (p.staff.length >= 10) unlockAch('staff10');
@@ -711,7 +765,7 @@
     for (const e of p.events) {
       switch (e.k) {
         case 'pay': if (pays++ < 3 && Math.random() < 0.5) { R.addFloater(e.x, e.y, '+$' + e.v); A.play('cash', 350); } break;
-        case 'ride': { const b = p.buildings.get(e.id); if (b && DEFS[b.type].int > 6 && Math.random() < 0.4) A.play('scream', 1500); break; }
+        case 'ride': { const b = p.buildings.get(e.id); if (b && p.rdef(b).int > 6 && Math.random() < 0.4) A.play('scream', 1500); break; }
         case 'break': { const b = p.buildings.get(e.id); A.play('breakdown', 500); R.addFloater(e.x, e.y, 'Broke down!', '#ff8a8a'); if (b && !p.staff.some(s => s.kind === 'mechanic')) toast(`🔧 ${DEFS[b.type].name} broke down. Hire a mechanic or tap it to repair.`); break; }
         case 'fixed': R.addFloater(e.x, e.y, 'Fixed!', '#8ef0a5'); A.play('fixed', 400); break;
         case 'sick': break;

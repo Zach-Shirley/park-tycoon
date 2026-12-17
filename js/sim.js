@@ -5,6 +5,7 @@
   const { DEFS, STAFF, SERVICES, CAMPAIGNS, MONTHS, MONTH_SECONDS, SCENARIOS, FIRST, LAST } = D;
 
   const INF = 65535;
+  const DX4 = [1, 0, -1, 0], DY4 = [0, 1, 0, -1];
   const GOAL_NONE = -1, GOAL_EXIT = -2, GOAL_BENCH = -3;
   const ITEM = { bench: 1, bin: 2, lamp: 3 };
   const ITEM_KEYS = [null, 'bench', 'bin', 'lamp'];
@@ -225,7 +226,7 @@
     }
     rideAge(b) { return (this.t - b.built) / YEAR_SECONDS; }
     upkeepOf(b) {
-      const d = DEFS[b.type];
+      const d = this.rdef(b);
       if (!d.upkeep) return 0;
       return Math.round(d.upkeep * this.inflation() * (1 + 0.25 * this.rideAge(b)));
     }
@@ -266,6 +267,7 @@
         built: this.t, lastInspect: this.t, income: 0, totalIncome: 0, riders_total: 0, monthRiders: 0, lastMonthRiders: 0,
         mechanic: 0, excBonus: 0,
       };
+      if (d.custom) { b.track = []; b.tt = []; b.done = false; b.open = false; b.cdef = this.coasterStats([]); b.tb = [x, y, x + d.w, y + d.h]; }
       this.buildings.set(b.id, b);
       for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) this.occ[this.idx(xx, yy)] = b.id;
       if (d.cat === 'scenery') this.beautyDirty = true; else this.netDirty = true;
@@ -275,6 +277,7 @@
     removeBuilding(b, refund) {
       const d = DEFS[b.type];
       for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) this.occ[this.idx(xx, yy)] = -1;
+      if (b.tt) for (const t of b.tt) if (this.occ[this.idx(t.x, t.y)] === b.id) this.occ[this.idx(t.x, t.y)] = -1;
       for (const g of b.queue) this.releaseGuest(g, b, null);
       for (const g of b.riders) this.releaseGuest(g, b, null);
       b.queue = []; b.riders = [];
@@ -326,6 +329,141 @@
         return 'path';
       }
       return null;
+    }
+
+    // ---------- custom coaster track ----------
+    // Track starts at the station's right end heading east and must return into its left end heading east, level.
+    // piece: { t: 0 straight | 1 left | 2 right, dh: -1 | 0 | 1 }
+    trackPieceCost(dh) { return Math.round((dh > 0 ? 300 : 220) * this.inflation() / 10) * 10; }
+    trackTileOk(x, y) {
+      if (!this.inB(x, y) || y === this.H - 1) return false;
+      const i = this.idx(x, y);
+      return this.terrain[i] <= 1 && !this.path[i] && this.occ[i] < 0 && !!this.owned[i];
+    }
+    trackEnd(b) {
+      const tt = b.tt || [];
+      if (!tt.length) return { x: b.x + b.w - 1, y: b.y, dir: 0, h: 0 };
+      const l = tt[tt.length - 1];
+      return { x: l.x, y: l.y, dir: l.dout, h: l.h1 };
+    }
+    canAddTrack(b, t, dh) {
+      if (b.done) return 'done';
+      if ((b.track || []).length >= 140) return 'long';
+      const e = this.trackEnd(b);
+      const nx = e.x + DX4[e.dir], ny = e.y + DY4[e.dir];
+      if (!this.trackTileOk(nx, ny)) return 'blocked';
+      if (e.h + dh > 8) return 'high';
+      if (e.h + dh < 0) return 'low';
+      if (this.cash < this.trackPieceCost(dh)) return 'cash';
+      return 'ok';
+    }
+    addTrack(b, t, dh) {
+      const why = this.canAddTrack(b, t, dh);
+      if (why !== 'ok') return why;
+      const c = this.trackPieceCost(dh);
+      this.spend('build', c); b.paid = (b.paid || 0) + c;
+      b.track.push({ t, dh });
+      this.refreshTrack(b);
+      return 'ok';
+    }
+    undoTrack(b) {
+      if (!b.track || !b.track.length) return 'empty';
+      const pc = b.track.pop();
+      const l = b.tt[b.tt.length - 1];
+      if (this.occ[this.idx(l.x, l.y)] === b.id) this.occ[this.idx(l.x, l.y)] = -1;
+      const c = this.trackPieceCost(pc.dh);
+      this.cash += c; b.paid = Math.max(0, (b.paid || 0) - c);
+      this.refreshTrack(b);
+      return 'ok';
+    }
+    // Walks the piece list, claims tiles, and works out the ride's stats.
+    refreshTrack(b) {
+      const tt = [];
+      let x = b.x + b.w - 1, y = b.y, dir = 0, h = 0;
+      for (const pc of b.track) {
+        x += DX4[dir]; y += DY4[dir];
+        const dout = pc.t === 1 ? (dir + 3) % 4 : pc.t === 2 ? (dir + 1) % 4 : dir;
+        tt.push({ x, y, din: dir, dout, h0: h, h1: h + pc.dh, t: pc.t, dh: pc.dh });
+        dir = dout; h += pc.dh;
+        if (this.inB(x, y)) this.occ[this.idx(x, y)] = b.id;
+      }
+      b.tt = tt; b.tver = (b.tver || 0) + 1;
+      const l = tt[tt.length - 1];
+      const wasDone = b.done;
+      b.done = !!l && l.x === b.x - 1 && l.y === b.y && l.dout === 0 && l.h1 === 0;
+      if (!b.done) { b.open = false; if (b.phase === 'run') { for (const g of b.riders) this.releaseGuest(g, b, null); b.riders = []; b.phase = 'load'; } }
+      else if (!wasDone && b.openWhenDone !== false) b.open = true;
+      let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+      for (const t of tt) { x0 = Math.min(x0, t.x); y0 = Math.min(y0, t.y); x1 = Math.max(x1, t.x + 1); y1 = Math.max(y1, t.y + 1); }
+      b.tb = [x0, y0, x1, y1];
+      b.cdef = this.coasterStats(tt);
+      this.ver++; this.netDirty = true;
+    }
+    coasterStats(tt) {
+      const n = tt.length;
+      let maxH = 0, maxDrop = 0, run = 0, totalDrop = 0, turns = 0, crests = 0, lastUp = -9, lift = 0;
+      for (let k = 0; k < n; k++) {
+        const t = tt[k];
+        maxH = Math.max(maxH, t.h1);
+        if (t.dh < 0) { run++; totalDrop++; if (run === 1 && k - lastUp <= 2) crests++; } else run = 0;
+        maxDrop = Math.max(maxDrop, run);
+        if (t.dh > 0) { lastUp = k; lift++; }
+        if (t.t) turns++;
+      }
+      let exc = 1 + Math.min(2, n * 0.035) + Math.min(3, maxDrop * 0.7) + Math.min(1, totalDrop * 0.06) + Math.min(1.2, turns * 0.06) + Math.min(1.2, crests * 0.4);
+      const int = Math.min(10, 0.8 + maxDrop * 0.85 + Math.min(2.2, turns * 0.07) + crests * 0.3);
+      if (int > 8.6) exc *= Math.max(0.45, 1 - (int - 8.6) * 0.3);
+      exc = Math.min(9.6, exc);
+      if (!n) exc = 0;
+      return Object.assign({}, DEFS.custom, {
+        exc: Math.round(exc * 10) / 10, int: Math.round(int * 10) / 10, cyc: Math.round(7 + n * 0.3 + lift * 0.4), cap: n >= 36 ? 24 : 16,
+        rel: Math.max(0.86, 0.93 - n * 0.0006), upkeep: 50 + n * 2,
+        pieces: n, maxH, maxDrop, crests, turns,
+      });
+    }
+    // Shortest way back to the station from the end of the track, dropping to ground on the way.
+    autoFinishPlan(b) {
+      if (b.done) return null;
+      const e = this.trackEnd(b);
+      const { W, H } = this;
+      const goalX = b.x - 1, goalY = b.y;
+      if (!this.trackTileOk(goalX, goalY) && !(e.x === goalX && e.y === goalY)) return null;
+      const key = (x, y, d) => (y * W + x) * 4 + d;
+      const prev = new Map();
+      const start = key(e.x, e.y, e.dir);
+      prev.set(start, -1);
+      const q = [[e.x, e.y, e.dir]];
+      let found = -1;
+      for (let h = 0; h < q.length && found < 0; h++) {
+        const [x, y, d] = q[h];
+        if (q.length > 40000) break;
+        const nx = x + DX4[d], ny = y + DY4[d];
+        if (!this.trackTileOk(nx, ny)) continue;
+        for (let t = 0; t < 3; t++) {
+          const nd = t === 1 ? (d + 3) % 4 : t === 2 ? (d + 1) % 4 : d;
+          const k = key(nx, ny, nd);
+          if (prev.has(k)) continue;
+          prev.set(k, key(x, y, d) * 4 + t);
+          if (nx === goalX && ny === goalY) { if (nd === 0) { found = k; break; } continue; }
+          q.push([nx, ny, nd]);
+        }
+      }
+      if (found < 0) return null;
+      const ts = [], tiles = new Set();
+      for (let k = found; prev.get(k) !== -1; ) { const v = prev.get(k); ts.push(v % 4); tiles.add(Math.floor(k / 4)); k = Math.floor(v / 4); }
+      ts.reverse();
+      if (tiles.size !== ts.length) return null; // would cross itself
+      if (ts.length < e.h) return null;
+      const plan = ts.map((t, k) => ({ t, dh: k < e.h ? -1 : 0 }));
+      let cost = 0; for (const pc of plan) cost += this.trackPieceCost(pc.dh);
+      return { plan, cost };
+    }
+    autoFinish(b) {
+      const pl = this.autoFinishPlan(b);
+      if (!pl) return 'blocked';
+      if (this.cash < pl.cost) return 'cash';
+      for (const pc of pl.plan) { const r = this.addTrack(b, pc.t, pc.dh); if (r !== 'ok') return r; }
+      return 'ok';
     }
 
     refundOf(b) { return Math.floor((b.paid || DEFS[b.type].cost) * 0.5); }
@@ -426,8 +564,9 @@
       }
       this.beautyTotal = total;
     }
+    rdef(b) { return b.cdef || DEFS[b.type]; }
     effExc(b) {
-      const d = DEFS[b.type];
+      const d = this.rdef(b);
       const age = (this.t - b.built) / YEAR_SECONDS;
       return d.exc * (1 + 0.15 * b.excBonus) * Math.max(0.55, 1 - age * 0.11);
     }
@@ -544,7 +683,7 @@
         if (!b.open || b.broken || !b.connected) continue;
         const f = this.fields.get(b.id); if (!f) continue;
         const d = f[i]; if (d === INF) continue;
-        const def = DEFS[b.type];
+        const def = this.rdef(b);
         if (def.int > g.tolMax + 0.6) { tooWild++; continue; }
         if (this.weather.rain && !def.covered && !(g.umbrella && r() < 0.25)) { rained++; continue; }
         if (b.price > g.cash) continue;
@@ -654,7 +793,7 @@
       return (x > 0 && item[i - 1] === 2) || (x < W - 1 && item[i + 1] === 2) || (i >= W && item[i - W] === 2) || (item[i + W] === 2);
     }
     arrive(g, b) {
-      const d = DEFS[b.type];
+      const d = this.rdef(b);
       if (b.price > g.cash) { g.goal = GOAL_NONE; g.wanderT = 2; this.think(g, 'broke'); return; }
       if (d.cat === 'ride') {
         const est = (b.queue.length / d.cap) * (d.cyc + 5);
@@ -733,7 +872,7 @@
 
     // ---------- rides & stalls ----------
     updateRide(b, dt) {
-      const d = DEFS[b.type];
+      const d = this.rdef(b);
       if (b.broken) {
         for (const g of b.queue) { g.queueT += dt; }
         if (b.queue.length && this.t - b.brokeAt > 6) {
@@ -1139,7 +1278,7 @@
     }
     toSave() {
       const bs = [];
-      for (const b of this.buildings.values()) bs.push([b.id, b.type, b.x, b.y, b.price, b.open ? 1 : 0, Math.round(b.built), b.broken ? 1 : 0, Math.round(b.lastInspect), Math.round(b.totalIncome), b.riders_total, b.natural ? 1 : 0, b.paid || 0]);
+      for (const b of this.buildings.values()) bs.push([b.id, b.type, b.x, b.y, b.price, b.open ? 1 : 0, Math.round(b.built), b.broken ? 1 : 0, Math.round(b.lastInspect), Math.round(b.totalIncome), b.riders_total, b.natural ? 1 : 0, b.paid || 0].concat(b.track ? [b.track.map(pc => pc.t * 3 + pc.dh + 1).join('')] : []));
       return {
         v: SAVE_VERSION, scn: this.scn.id, savedAt: Date.now(),
         terrain: rleEncode(this.terrain), path: rleEncode(this.path), item: rleEncode(this.item),
@@ -1168,6 +1307,7 @@
         if (!DEFS[type]) continue;
         p.nextId = id;
         const b = p.addBuilding(type, x, y, !!natural);
+        if (DEFS[type].custom) { b.track = String(a[13] || '').split('').map(ch => ({ t: Math.floor(+ch / 3), dh: (+ch % 3) - 1 })); b.openWhenDone = false; p.refreshTrack(b); b.openWhenDone = true; }
         b.price = price; b.open = !!open; b.built = built; b.broken = !!broken; b.brokeAt = o.t || 0; b.lastInspect = lastInspect; b.totalIncome = totalIncome || 0; b.riders_total = rt || 0; b.paid = paid || 0;
       }
       p.nextId = Math.max(p.nextId, o.nextId || 1);

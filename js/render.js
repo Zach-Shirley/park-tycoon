@@ -32,6 +32,105 @@
   function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
   function ell(c, x, y, rx, ry) { c.beginPath(); c.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, TAU); }
 
+  // ---------- custom coaster track ----------
+  const DX4 = [1, 0, -1, 0], DY4 = [0, 1, 0, -1];
+  const HZ = 9; // px per track height step
+  function trackPt(t, f) {
+    const cx = (t.x + 0.5) * T, cy = (t.y + 0.5) * T;
+    const ex = cx - DX4[t.din] * T / 2, ey = cy - DY4[t.din] * T / 2;
+    const xx = cx + DX4[t.dout] * T / 2, xy = cy + DY4[t.dout] * T / 2;
+    let px, py;
+    if (t.din === t.dout) { px = ex + (xx - ex) * f; py = ey + (xy - ey) * f; }
+    else { const u = 1 - f; px = u * u * ex + 2 * u * f * cx + f * f * xx; py = u * u * ey + 2 * u * f * cy + f * f * xy; }
+    return [px, py, (t.h0 + (t.h1 - t.h0) * f) * HZ];
+  }
+  // Full loop: track pieces, then the station row back to the start.
+  function circuit(b) {
+    if (b._circ && b._circV === b.tver) return b._circ;
+    const tiles = (b.tt || []).slice();
+    for (let k = 0; k < b.w; k++) tiles.push({ x: b.x + k, y: b.y, din: 0, dout: 0, h0: 0, h1: 0, t: 0, dh: 0, st: true });
+    // time per tile: slow chain lifts, fast after drops
+    const times = []; let E = 0, tot = 0;
+    for (const t of tiles) {
+      let dt;
+      if (t.dh > 0) { dt = 1.6; E = Math.max(E, t.h1); }
+      else { const v = 1 + 0.6 * Math.sqrt(Math.max(0, E - Math.min(t.h0, t.h1))); dt = 1 / v; }
+      if (t.st) { dt = 1.2; E = 0; }
+      times.push(tot); tot += dt;
+    }
+    times.push(tot);
+    b._circ = { tiles, times, tot }; b._circV = b.tver;
+    return b._circ;
+  }
+  function circPt(ci, s) {
+    const n = ci.tiles.length;
+    s = ((s % n) + n) % n;
+    const k = Math.floor(s);
+    return trackPt(ci.tiles[k], s - k);
+  }
+  function drawTrack(c, b) {
+    const tt = b.tt || [];
+    if (!tt.length) return;
+    const col = DEFS.custom.color;
+    // shadow
+    c.strokeStyle = 'rgba(0,0,0,0.16)'; c.lineWidth = 7; c.lineCap = 'round';
+    c.beginPath();
+    for (let k = 0; k < tt.length; k++) for (let f = 0; f <= 1; f += 0.25) { const [x, y] = trackPt(tt[k], f); if (k === 0 && f === 0) c.moveTo(x, y + 3); else c.lineTo(x, y + 3); }
+    c.stroke();
+    const order = tt.map((t, k) => k).sort((a, b2) => tt[a].y - tt[b2].y || a - b2);
+    for (const k of order) {
+      const t = tt[k];
+      const hm = Math.max(t.h0, t.h1);
+      const [mx, my, mh] = trackPt(t, 0.5);
+      if (hm > 0) {
+        c.strokeStyle = '#7d8794'; c.lineWidth = 2.2;
+        c.beginPath(); c.moveTo(mx - 4, my + 2); c.lineTo(mx - 1, my - mh); c.moveTo(mx + 4, my + 2); c.lineTo(mx + 1, my - mh); c.stroke();
+        if (mh > 20) { c.lineWidth = 1; c.beginPath(); c.moveTo(mx - 3, my - mh * 0.4); c.lineTo(mx + 3, my - mh * 0.7); c.stroke(); }
+        c.fillStyle = '#5b6470'; c.fillRect(mx - 6, my, 12, 3);
+      }
+      // ties
+      c.strokeStyle = t.dh > 0 ? '#3a3f48' : '#5a4632'; c.lineWidth = 1.5;
+      for (let f = 0.15; f < 1; f += 0.35) {
+        const [ax, ay, ah] = trackPt(t, f), [bx, by] = trackPt(t, Math.min(1, f + 0.05));
+        const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1;
+        c.beginPath(); c.moveTo(ax - dy / L * 5, ay - ah + dx / L * 5); c.lineTo(ax + dy / L * 5, ay - ah - dx / L * 5); c.stroke();
+      }
+      // rails
+      c.strokeStyle = col; c.lineWidth = 3.4; c.lineCap = 'round';
+      c.beginPath();
+      for (let f = 0; f <= 1.001; f += 0.25) { const [x, y, h] = trackPt(t, f); if (f === 0) c.moveTo(x, y - h); else c.lineTo(x, y - h); }
+      c.stroke();
+      c.strokeStyle = shade(col, 0.45); c.lineWidth = 1;
+      c.beginPath();
+      for (let f = 0; f <= 1.001; f += 0.25) { const [x, y, h] = trackPt(t, f); if (f === 0) c.moveTo(x, y - h - 1); else c.lineTo(x, y - h - 1); }
+      c.stroke();
+      if (t.dh > 0) { // chain lift dashes
+        c.strokeStyle = '#ffe066'; c.lineWidth = 1; c.setLineDash([2, 3]);
+        const [ax, ay, ah] = trackPt(t, 0), [bx, by, bh] = trackPt(t, 1);
+        c.beginPath(); c.moveTo(ax, ay - ah); c.lineTo(bx, by - bh); c.stroke(); c.setLineDash([]);
+      }
+    }
+    c.lineCap = 'butt';
+  }
+  // Where the next piece goes while building.
+  function drawTrackCursor(c, b, now) {
+    const tt = b.tt || [];
+    const l = tt[tt.length - 1];
+    const x = l ? l.x : b.x + b.w - 1, y = l ? l.y : b.y, dir = l ? l.dout : 0, h = l ? l.h1 : 0;
+    const nx = x + DX4[dir], ny = y + DY4[dir];
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
+    c.fillStyle = `rgba(255,224,102,${0.25 + 0.25 * pulse})`; c.fillRect(nx * T, ny * T, T, T);
+    c.strokeStyle = '#ffe066'; c.lineWidth = 2; c.strokeRect(nx * T + 1, ny * T + 1, T - 2, T - 2);
+    const ax = (nx + 0.5) * T, ay = (ny + 0.5) * T - h * HZ;
+    c.save(); c.translate(ax, ay); c.rotate(dir * Math.PI / 2);
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(9, 0); c.lineTo(-5, -7); c.lineTo(-5, 7); c.closePath(); c.fill();
+    c.restore();
+    // goal marker: the tile left of the station
+    const gx = (b.x - 1) * T, gy = b.y * T;
+    c.strokeStyle = `rgba(120,255,140,${0.5 + 0.4 * pulse})`; c.setLineDash([4, 3]); c.strokeRect(gx + 2, gy + 2, T - 4, T - 4); c.setLineDash([]);
+    if (h > 0) { c.fillStyle = '#fff'; c.font = 'bold 10px sans-serif'; c.textAlign = 'center'; c.fillText('▲' + h, ax, ay - 12); }
+  }
+
   // ---------- scenery (also used for thumbnails) ----------
   function drawScenery(c, type, x0, y0, seed) {
     const s = seed || 0.5;
@@ -135,7 +234,7 @@
   function riderCol(b, k) { const g = b.riders[k]; return g ? g.shirt : null; }
 
   function drawRide(c, b, now, ghost) {
-    const d = DEFS[b.type];
+    const d = b.cdef || DEFS[b.type];
     const x0 = b.x * T, y0 = b.y * T, w = b.w * T, h = b.h * T;
     const cx = x0 + w / 2, cy = y0 + h / 2;
     const a = b.anim || 0;
@@ -410,6 +509,42 @@
         }
         break;
       }
+      case 'custom': {
+        // station: platform row on top, entrance hall below
+        c.fillStyle = 'rgba(0,0,0,0.14)'; rr(c, x0 + 2, y0 + 4, w - 2, h - 2, 6); c.fill();
+        c.fillStyle = '#9aa3ad'; c.fillRect(x0, y0 + 4, w, T - 8);
+        c.fillStyle = '#5a4632'; for (let k = 0; k < b.w * 3; k++) c.fillRect(x0 + k * T / 3 + 3, y0 + 9, 3, T - 18);
+        c.fillStyle = col; c.fillRect(x0, y0 + T / 2 - 3, w, 2.5); c.fillRect(x0, y0 + T / 2 + 2, w, 2.5);
+        c.fillStyle = shade(col, -0.25); rr(c, x0 + 2, y0 + T, w - 4, T - 4, 5); c.fill();
+        c.fillStyle = shade(col, 0.15); rr(c, x0 + 2, y0 + T - 3, w - 4, 8, 3); c.fill();
+        c.fillStyle = '#fff3c4'; c.font = 'bold 9px sans-serif'; c.textAlign = 'center'; c.fillText('COASTER', cx, y0 + T + 17);
+        c.fillStyle = '#e8e2d4'; c.fillRect(cx - 6, y0 + h - 9, 12, 9);
+        if (!b.tt || !b.tt.length) { // where the track leaves and returns
+          c.fillStyle = 'rgba(255,255,255,0.85)';
+          c.beginPath(); c.moveTo(x0 + w + 2, y0 + T / 2 - 6); c.lineTo(x0 + w + 12, y0 + T / 2); c.lineTo(x0 + w + 2, y0 + T / 2 + 6); c.fill();
+          c.beginPath(); c.moveTo(x0 - 12, y0 + T / 2 - 6); c.lineTo(x0 - 2, y0 + T / 2); c.lineTo(x0 - 12, y0 + T / 2 + 6); c.fill();
+        }
+        if (b.tt && b.done) {
+          const ci = circuit(b);
+          const n = ci.tiles.length;
+          let s = n; // parked in the station, nose at its exit
+          if (running) {
+            const tt = prog * ci.tot;
+            let k = 0; while (k < n - 1 && ci.times[k + 1] < tt) k++;
+            s = k + (tt - ci.times[k]) / Math.max(1e-6, ci.times[k + 1] - ci.times[k]);
+          }
+          const cars = b.riders.length > 16 || (d.cap > 16) ? 6 : 4;
+          for (let k = cars - 1; k >= 0; k--) {
+            const [px, py, hz] = circPt(ci, s - 0.15 - k * 0.55);
+            c.fillStyle = 'rgba(0,0,0,0.18)'; ell(c, px, py + 3, 6, 3); c.fill();
+            c.fillStyle = k === 0 ? '#2a2a33' : (k % 2 ? '#f2c14e' : '#3a8ee0');
+            rr(c, px - 5.5, py - hz - 6, 11, 7, 2.5); c.fill();
+            if (k * 4 < b.riders.length) riderDot(c, px - 2.2, py - hz - 7, riderCol(b, k * 4));
+            if (k * 4 + 1 < b.riders.length) riderDot(c, px + 2.2, py - hz - 7, riderCol(b, k * 4 + 1));
+          }
+        }
+        break;
+      }
       default:
         pad(c, x0, y0, w, h, col);
     }
@@ -585,6 +720,7 @@
       for (const b of p.buildings.values()) if (DEFS[b.type].cat === 'scenery') sc.push(b);
       sc.sort((a, b) => (a.y + a.h) - (b.y + b.h));
       for (const b of sc) drawScenery(c, b.type, b.x * T, b.y * T, hash(b.id * 17));
+      for (const b of p.buildings.values()) if (b.tt) drawTrack(c, b);
       // land you don't own: dim it and fence the edge
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const i = y * W + x;
@@ -647,7 +783,8 @@
       for (const b of p.buildings.values()) {
         const cat = DEFS[b.type].cat;
         if (cat === 'scenery') { if (b.type === 'fountain' && b.x + 2 >= vx0 && b.x <= vx1 && b.y + 2 >= vy0 && b.y <= vy1) list.push([b.y + b.h - 0.01, 3, b]); continue; }
-        if (b.x + b.w < vx0 - 3 || b.x > vx1 + 1 || b.y + b.h < vy0 || b.y > vy1 + 5) continue;
+        if (b.tb) { if (b.tb[2] < vx0 - 1 || b.tb[0] > vx1 + 1 || b.tb[3] < vy0 || b.tb[1] > vy1 + 5) continue; }
+        else if (b.x + b.w < vx0 - 3 || b.x > vx1 + 1 || b.y + b.h < vy0 || b.y > vy1 + 5) continue;
         list.push([b.y + b.h - 0.01, 0, b]);
       }
       const gs = [];
@@ -664,6 +801,7 @@
           const cat = DEFS[o.type].cat;
           if (ui && ui.selected === o) { c.strokeStyle = '#ffe066'; c.lineWidth = 3; rr(c, o.x * T - 2, o.y * T - 2, o.w * T + 4, o.h * T + 4, 8); c.stroke(); }
           if (cat === 'ride') drawRide(c, o, now); else drawStall(c, o, now);
+          if (o.tt && !o.done && ui && ui.selected === o) drawTrackCursor(c, o, now);
           this.drawStatus(c, o, now);
         } else if (k === 1) drawGuest(c, o, z, rain);
         else if (k === 2) drawStaff(c, o);

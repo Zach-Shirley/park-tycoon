@@ -19,6 +19,7 @@
     drop: { cat: 'ride', name: 'Drop Tower', w: 2, h: 2, cost: 11000, exc: 7.4, int: 8.0, cap: 12, cyc: 12, price: 12, rel: 0.92, upkeep: 75, research: 22000, color: '#d23c3c', desc: 'Up slowly. Down very, very fast.' },
     flume: { cat: 'ride', name: 'Log Flume', w: 6, h: 4, cost: 15000, exc: 7.0, int: 4.8, cap: 16, cyc: 18, price: 12, rel: 0.93, upkeep: 90, research: 34000, color: '#3b8fd1', desc: 'A splash finale everyone remembers.' },
     woodie: { cat: 'ride', name: 'Timber Coaster', w: 7, h: 5, cost: 32000, exc: 8.4, int: 7.2, cap: 24, cyc: 20, price: 16, rel: 0.91, upkeep: 140, research: 65000, color: '#a0703f', desc: 'Clattering wooden hills and airtime.' },
+    custom: { cat: 'ride', custom: true, name: 'Custom Coaster', w: 4, h: 2, cost: 8000, exc: 0, int: 0, cap: 16, cyc: 12, price: 12, rel: 0.92, upkeep: 50, research: 20000, color: '#e0487f', desc: 'Lay the track yourself, piece by piece. Big drops and hills make it thrilling.' },
     looper: { cat: 'ride', name: 'Loop Coaster', w: 8, h: 5, cost: 64000, exc: 9.5, int: 8.8, cap: 24, cyc: 20, price: 20, rel: 0.9, upkeep: 220, research: 130000, color: '#e33d6e', desc: 'Upside down at sixty. The headline act.' },
 
     // ---- food & drink ----
@@ -102,6 +103,7 @@
     { id: 'cash500k', name: 'Tycoon', desc: 'Hold $500,000 at once.' },
     { id: 'rides10', name: 'Ride Collector', desc: 'Operate 10 rides in one park.' },
     { id: 'coaster', name: 'Coaster Country', desc: 'Build a coaster.' },
+    { id: 'designer', name: 'Track Designer', desc: 'Finish a custom coaster with excitement 7 or more.' },
     { id: 'allresearch', name: 'Full Catalog', desc: 'Buy every item in the research shop in one park.' },
     { id: 'repairs25', name: 'Wrench Crew', desc: 'Repair 25 breakdowns.' },
     { id: 'staff10', name: 'Big Team', desc: 'Employ 10 staff in one park.' },
