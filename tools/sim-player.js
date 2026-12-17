@@ -13,6 +13,8 @@ function runBot(scnId, maxYears, skill, log) {
   for (let y = H - 5; y > 3; y -= 7) streets.push(y);
   let builtStreets = 0;
   let wantLand = false;
+  const badSpots = new Set(), coasterLog = [];
+  const nat = (i) => { const b = p.buildings.get(p.occ[i]); return !b || b.natural || !b.tt; };
   const buyLand = () => {
     // cheapest useful plot: unowned, next to owned land, nearest the gate
     let best = null, bd = 1e9;
@@ -35,13 +37,13 @@ function runBot(scnId, maxYears, skill, log) {
     for (const b of (p.rides || [])) if (p.rideAge(b) > 2.5 && p.cash > p.refurbCost(b) * 4) p.refurbish(b);
     // 1. extend road network gradually
     // re-lay built streets across newly bought land
-    for (let s = 0; s < builtStreets; s++) { const y = streets[s]; for (let x = 2; x < W - 2; x++) { const i = p.idx(x, y); if (!p.path[i] && p.owned[i]) { if (p.occ[i] >= 0) p.bulldoze(x, y); p.placePath(x, y); } } if (s > 0) for (const ax of [2, gx, W - 3]) for (let yy = y; yy <= streets[s - 1]; yy++) { const i = p.idx(ax, yy); if (!p.path[i] && p.owned[i]) { if (p.occ[i] >= 0) p.bulldoze(ax, yy); p.placePath(ax, yy); } } }
+    for (let s = 0; s < builtStreets; s++) { const y = streets[s]; for (let x = 2; x < W - 2; x++) { const i = p.idx(x, y); if (!p.path[i] && p.owned[i]) { if (p.occ[i] >= 0 && nat(i)) p.bulldoze(x, y); p.placePath(x, y); } } if (s > 0) for (const ax of [2, gx, W - 3]) for (let yy = y; yy <= streets[s - 1]; yy++) { const i = p.idx(ax, yy); if (!p.path[i] && p.owned[i]) { if (p.occ[i] >= 0 && nat(i)) p.bulldoze(ax, yy); p.placePath(ax, yy); } } }
     if (builtStreets < streets.length && p.cash > 1500) {
       const y = streets[builtStreets];
       let ok = true;
-      for (let x = 2; x < W - 2; x++) { if (!p.path[p.idx(x, y)] && p.occ[p.idx(x, y)] >= 0) p.bulldoze(x, y); if (p.placePath(x, y) === 'cash') { ok = false; break; } }
+      for (let x = 2; x < W - 2; x++) { if (!p.path[p.idx(x, y)] && p.occ[p.idx(x, y)] >= 0 && nat(p.idx(x, y))) p.bulldoze(x, y); if (p.placePath(x, y) === 'cash') { ok = false; break; } }
       // avenues linking streets
-      if (builtStreets > 0) for (const ax of [2, gx, W - 3]) for (let yy = y; yy <= streets[builtStreets - 1]; yy++) { if (p.occ[p.idx(ax, yy)] >= 0) p.bulldoze(ax, yy); p.placePath(ax, yy); }
+      if (builtStreets > 0) for (const ax of [2, gx, W - 3]) for (let yy = y; yy <= streets[builtStreets - 1]; yy++) { if (p.occ[p.idx(ax, yy)] >= 0 && nat(p.idx(ax, yy))) p.bulldoze(ax, yy); p.placePath(ax, yy); }
       if (ok) builtStreets++;
     }
     const nGuests = p.guests.length;
@@ -60,7 +62,7 @@ function runBot(scnId, maxYears, skill, log) {
           let clear = true;
           for (let yy = top; yy < y && clear; yy++) for (let xx = x; xx < x + d.w; xx++) {
             const i = p.idx(xx, yy);
-            if (p.path[i] || p.terrain[i] || !p.owned[i]) { clear = false; break; }
+            if (p.path[i] || p.terrain[i] || !p.owned[i] || p.over[i] >= 0) { clear = false; break; }
             if (p.occ[i] >= 0) { const b = p.buildings.get(p.occ[i]); if (!b.natural) { clear = false; break; } }
           }
           if (clear) cands.push([Math.abs(x - gx) + s * 6, x, top]);
@@ -73,6 +75,47 @@ function runBot(scnId, maxYears, skill, log) {
       return p.build(type, x, y) === 'ok';
     };
     if (builtStreets === 0) return;
+    // Coaster scenario: design a custom coaster (lift, big drop, loop, camel hill) as soon as it's affordable.
+    if (p.scn.goalCoaster && p.unlocked.has('custom') && !rides.some(b => b.tt && b.done) && p.cash > 16500 * p.inflation()) {
+      // two-row hairpin: lift east, turn back, drop, loop, two camel hills, back into the station
+      const SEQ = [[0, 1, 5], [1, 0, 2], [0, -1, 5], [3, 0, 1], [0, 1, 1], [0, -1, 1], [0, 1, 1], [0, -1, 1], [1, 0, 2], [0, 0, 1]];
+      const len = 6;
+      const d = DEFS.custom;
+      outer: for (let s = 0; s < builtStreets; s++) {
+        const y = streets[s], top = y - d.h;
+        for (let x = 4; x < W - 6 - d.w - len; x++) {
+          if (badSpots.has(x + ',' + top)) continue;
+          if ([2, gx, W - 3].some(ax => ax >= x - 2 && ax < x + d.w + len)) continue;
+          let clear = true;
+          for (let yy = top - 1; yy < y && clear; yy++) for (let xx = x - 2; xx < x + d.w + len && clear; xx++) {
+            const i = p.idx(xx, yy);
+            if (yy > top && (xx < x || xx >= x + d.w)) continue;
+            if (p.path[i] || p.terrain[i] || !p.owned[i] || p.over[i] >= 0) clear = false;
+            else if (p.occ[i] >= 0 && !p.buildings.get(p.occ[i]).natural) clear = false;
+          }
+          if (!clear) continue;
+          for (let xx = x - 2; xx < x + d.w + len; xx++) for (const yy of [top - 1, top]) if (p.occ[p.idx(xx, yy)] >= 0) p.bulldoze(xx, yy);
+          for (let xx = x; xx < x + d.w; xx++) if (p.occ[p.idx(xx, top + 1)] >= 0) p.bulldoze(xx, top + 1);
+          if (p.build('custom', x, top) !== 'ok') { badSpots.add(x + ',' + top); continue; }
+          const b = p.buildings.get(p.occ[p.idx(x, top)]);
+          let ok = true;
+          for (const [t, dh, n] of SEQ) for (let k = 0; k < n && ok; k++) ok = p.addTrack(b, t, dh) === 'ok';
+          if (ok && !b.done) { // the way back must stay off streets and avenues (low track there would cut the park)
+            const pl = p.autoFinishPlan(b);
+            if (!pl) ok = false;
+            else {
+              const e = p.trackEnd(b); let cx = e.x, cy = e.y, dir = e.dir;
+              for (const pc of pl.plan) { cx += [1, 0, -1, 0][dir]; cy += [0, 1, 0, -1][dir]; dir = pc.t === 1 ? (dir + 3) % 4 : pc.t === 2 ? (dir + 1) % 4 : dir; if (streets.includes(cy) || [2, gx, W - 3].includes(cx)) ok = false; }
+              if (ok) ok = p.autoFinish(b) === 'ok';
+            }
+          }
+          if (!ok) { badSpots.add(x + ',' + top); while (b.track.length) p.undoTrack(b); p.removeBuilding(b, p.refundOf(b)); continue; }
+          b.price = Math.max(1, Math.round(p.rideValue(b)));
+          coasterLog.push({ t: Math.round(p.t), exc: b.cdef.exc, int: b.cdef.int, pieces: b.track.length, cost: b.paid });
+          break outer;
+        }
+      }
+    }
     // facilities scale with crowd
     if (count('toilet') < 1 + Math.floor(nGuests / 90)) place('toilets');
     if (count('food') < 1 + Math.floor(nGuests / 60)) place(p.unlocked.has('pizza') && Math.random() < 0.5 ? 'pizza' : 'burger');
@@ -139,7 +182,7 @@ function runBot(scnId, maxYears, skill, log) {
     }
     if (p.completed && completedAt === null) { completedAt = p.t; if (!log) break; }
   }
-  return { scn: scnId, completedAt, guests: p.guests.length, rating: Math.round(p.rating), cash: Math.round(p.cash), wall: Date.now() - t0, maxTick, years: p.year, rides: p.rides.length };
+  return { scn: scnId, coaster: coasterLog, completedAt, guests: p.guests.length, rating: Math.round(p.rating), cash: Math.round(p.cash), wall: Date.now() - t0, maxTick, years: p.year, rides: p.rides.length };
 }
 function topThoughts(t) { return Object.entries(t || {}).sort((a, b) => b[1] - a[1]).slice(0, 5); }
 

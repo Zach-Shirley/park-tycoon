@@ -115,7 +115,7 @@
   function showIntro() {
     const s = park.scn;
     showModal(`<h2>${esc(s.name)}</h2><p>${esc(s.blurb)}</p>
-      ${s.sandbox ? '<p>No goals. Build whatever you like.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests in the park and a rating of ${s.goalRating}, both at once, by <b>${park.deadlineText()}</b>.</p>`}
+      ${s.sandbox ? '<p>No goals. Build whatever you like.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests in the park and a rating of ${s.goalRating}${coasterGoal(s)}, all at once, by <b>${park.deadlineText()}</b>.</p>`}
       <p class="muted">Starting cash ${money(park.cash)}. Guests arrive at the gate at the bottom of the map.</p>
       <button class="bigplay" data-act="closeModal">Open the gates</button>`);
   }
@@ -123,7 +123,13 @@
   // ---------- modal ----------
   function showModal(html) { $('#modalCard').innerHTML = html; $('#modal').classList.remove('hidden'); }
   function hideModal() { $('#modal').classList.add('hidden'); }
-  function scenarioUnlocked(i) { return SCENARIOS[i].sandbox || i < 2 || meta.done[SCENARIOS[i - 1].id]; }
+  function scenarioUnlocked(i) {
+    const s = SCENARIOS[i];
+    if (s.sandbox || i < 2 || meta.done[s.id] || load('save:' + s.id, null)) return true;
+    if (s.after) return !!meta.done[s.after];
+    return !!meta.done[SCENARIOS[i - 1].id];
+  }
+  function coasterGoal(s) { return s.goalCoaster ? ` and a custom coaster with excitement ${s.goalCoaster}+` : ''; }
   function showTitle() {
     const last = meta.last;
     const rows = SCENARIOS.map((s, i) => {
@@ -132,7 +138,7 @@
       const st = meta.done[s.id] ? '<span class="st pos">✓ Done</span>' : (has ? '<span class="st">In progress</span>' : (un ? '<span class="st">New</span>' : '<span class="st">🔒</span>'));
       return `<div class="scn ${un ? '' : 'locked'}" data-act="${un ? 'pick' : 'lockedScn'}" data-id="${s.id}">
         <div class="t">${esc(s.name)}</div>${st}
-        <div class="d">${s.sandbox ? 'No goals, $1M' : `${s.goalGuests} guests · rating ${s.goalRating} · ${s.years} yr`} — ${esc(s.blurb)}</div>
+        <div class="d">${s.sandbox ? 'No goals, $1M' : `${s.goalGuests} guests · rating ${s.goalRating}${s.goalCoaster ? ' · 🎢 ' + s.goalCoaster + '+' : ''} · ${s.years} yr`} — ${esc(s.blurb)}</div>
       </div>`;
     }).join('');
     const got = Object.keys(meta.ach).length;
@@ -190,7 +196,7 @@
       const monthsLeft = Math.max(0, Math.ceil(left / MONTH_SECONDS));
       g.className = park.completed ? 'won' : (park.failed ? 'lost' : '');
       g.innerHTML = park.completed ? '🏆 Goal complete!' :
-        `🎯 👥${park.guests.length}/${s.goalGuests}<span class="bar"><i style="width:${gp * 100}%"></i></span> ⭐${Math.round(park.rating)}/${s.goalRating}<span class="bar"><i style="width:${rp * 100}%"></i></span>${park.failed ? 'Deadline passed' : monthsLeft + ' mo left'}`;
+        `🎯 👥${park.guests.length}/${s.goalGuests}<span class="bar"><i style="width:${gp * 100}%"></i></span> ⭐${Math.round(park.rating)}/${s.goalRating}<span class="bar"><i style="width:${rp * 100}%"></i></span>${s.goalCoaster ? ` 🎢${park.bestCustomExc().toFixed(1)}/${s.goalCoaster} ` : ''}${park.failed ? 'Deadline passed' : monthsLeft + ' mo left'}`;
     }
     $('#btnPause').classList.toggle('on', paused);
     $('#btnPause').textContent = paused ? '▶' : '⏸';
@@ -377,7 +383,7 @@
       h += `<h3>🏰 ${esc(p.scn.name)}</h3><div class="tabs">${['overview', 'money', 'marketing', 'awards'].map(t => `<button class="${t === tab ? 'on' : ''}" data-act="tab" data-t="${t}">${{ overview: 'Overview', money: 'Finances', marketing: 'Marketing', awards: 'Awards' }[t]}</button>`).join('')}</div>`;
       if (tab === 'overview') {
         const s = p.scn;
-        h += s.sandbox ? '<p class="muted">Sandbox: no goal.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests and rating ${s.goalRating} by ${p.deadlineText()}. ${p.completed ? '<b class="pos">Complete!</b>' : p.failed ? '<b class="neg">Deadline passed, keep going for fun.</b>' : ''}</p>`;
+        h += s.sandbox ? '<p class="muted">Sandbox: no goal.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests and rating ${s.goalRating}${coasterGoal(s)} by ${p.deadlineText()}. ${p.completed ? '<b class="pos">Complete!</b>' : p.failed ? '<b class="neg">Deadline passed, keep going for fun.</b>' : ''}</p>`;
         if (p.scn.own) h += `<div class="row"><span>Land: ${p.owned.reduce((a, v) => a + v, 0)} of ${p.W * p.H} tiles owned</span><button class="btn pri" data-act="land">🗺️ Buy land</button></div><div class="muted">Plots are 4×4. Each one costs more than the last (next ${money(p.landPrice())}).</div>`;
         if (p.year > 1) h += `<div class="muted">📈 Prices have risen ${Math.round((p.inflation() - 1) * 100)}% since opening: construction, upkeep and wages.</div>`;
         h += `<div class="row"><span>Entry fee</span><div class="stepper"><button data-act="fee-">−</button><b>${money(p.entryFee)}</b><button data-act="fee+">+</button></div></div>`;
@@ -472,20 +478,22 @@
       const e = p.trackEnd(b);
       const plan = p.autoFinishPlan(b);
       const pc = (dh) => money(p.trackPieceCost(dh));
-      h += `<p class="muted">Lay track from the yellow square. It has to come back into the left end of the station, heading right, at ground level. ⤴ climbs on a chain lift; ⤵ drops. Big drops and hills thrill; too many make it too intense.</p>`;
+      h += `<p class="muted">Lay track from the yellow square. It has to come back into the left end of the station, heading right, at ground level. ⤴ climbs on a chain lift; ⤵ drops. Track 2+ high can pass over paths, and tunnels go under them. Loops need a drop of 3+ first. Big drops, hills and loops thrill; too many make it too intense.</p>`;
       h += `<div class="trk">
         <button class="btn" data-act="trk" data-t="1" data-dh="0" title="Left (← key)">↰<small>Left</small></button>
         <button class="btn" data-act="trk" data-t="0" data-dh="0" title="Straight (↑ key)">↑<small>Straight</small></button>
         <button class="btn" data-act="trk" data-t="2" data-dh="0" title="Right (→ key)">↱<small>Right</small></button>
         <button class="btn" data-act="trk" data-t="0" data-dh="1" title="Up (U)">⤴<small>Up</small></button>
         <button class="btn" data-act="trk" data-t="0" data-dh="-1" title="Down (J)">⤵<small>Down</small></button>
+        <button class="btn" data-act="trk" data-t="3" data-dh="0" title="Loop (L): needs a drop of 3+ before it">➰<small>Loop</small></button>
+        <button class="btn" data-act="trk" data-t="4" data-dh="0" title="Tunnel (T): ground level, can pass under paths">🕳️<small>Tunnel</small></button>
         <button class="btn" data-act="trkUndo" title="Undo (Backspace)">⌫<small>Undo</small></button>
       </div>`;
-      h += `<div class="muted">Pieces <b>${b.track.length}</b> · height <b>${e.h}</b> · ${pc(0)} a piece, ${pc(1)} uphill</div>`;
+      h += `<div class="muted">Pieces <b>${b.track.length}</b> · height <b>${e.h}</b> · ${pc(0)} a piece, ${pc(1)} uphill · speed ${p.trackSpeed(b)}</div>`;
       if (b.track.length) h += `<div class="muted">So far: excitement <b>${d.exc.toFixed(1)}</b>, intensity <b>${d.int.toFixed(1)}</b></div>`;
       h += `<div class="btns"><button class="btn gold" data-act="trkAuto" ${plan ? '' : 'disabled'}>Finish the loop ${plan ? money(plan.cost) + ' (' + plan.plan.length + ' pieces)' : '(no clear way back)'}</button></div>`;
     } else {
-      h += `<div class="muted">🎢 ${d.pieces} pieces · top height ${d.maxH} · biggest drop ${d.maxDrop} · ${d.crests} hill${d.crests === 1 ? '' : 's'} · ${d.turns} turns · ${d.cyc}s ride</div>`;
+      h += `<div class="muted">🎢 ${d.pieces} pieces · top height ${d.maxH} · biggest drop ${d.maxDrop} · ${d.crests} hill${d.crests === 1 ? '' : 's'} · ${d.turns} turns${d.loops ? ' · ' + d.loops + ' loop' + (d.loops > 1 ? 's' : '') : ''}${d.tunnels ? ' · ' + d.tunnels + ' tunnel' : ''} · ${d.cyc}s ride</div>`;
       h += `<div class="btns"><button class="btn" data-act="trkEdit">Edit track</button></div>`;
     }
     return h;
@@ -501,6 +509,8 @@
     } else if (res === 'blocked') { A.play('error'); toast("Track can't go there: it needs clear, owned ground (no paths, rides or trees)."); }
     else if (res === 'high') { A.play('error'); toast('That is as high as track goes.'); }
     else if (res === 'low') { A.play('error'); toast('Already at ground level.'); }
+    else if (res === 'slow') { A.play('error'); toast('Loops need speed: build a drop of 3 or more just before one.'); }
+    else if (res === 'ground') { A.play('error'); toast('Tunnels start at ground level. Drop down first.'); }
     else if (res === 'long') { A.play('error'); toast('That is the longest a track can be.'); }
   }
   function researchName(k) { const r = park.researchList().find(x => x.key === k); return r ? r.name : k; }
@@ -610,6 +620,10 @@
       revealAbovePanel(b.x + b.w / 2, b.y + b.h / 2);
       return;
     }
+    if (p.inB(tx, ty) && p.over[p.idx(tx, ty)] >= 0 && !p.path[p.idx(tx, ty)]) {
+      const b = p.buildings.get(p.over[p.idx(tx, ty)]);
+      if (b) { A.play('click'); openPanel('building', b); selected = b; return; }
+    }
     closePanel();
   }
   canvas.addEventListener('pointerdown', (e) => {
@@ -685,7 +699,7 @@
     if (!park || !$('#modal').classList.contains('hidden')) return;
     const tb = panel && panel.kind === 'building' && panel.ref.tt && !panel.ref.done ? panel.ref : null;
     if (tb) {
-      const m = { ArrowLeft: [1, 0], ArrowUp: [0, 0], ArrowRight: [2, 0], u: [0, 1], U: [0, 1], j: [0, -1], J: [0, -1] }[e.key];
+      const m = { ArrowLeft: [1, 0], ArrowUp: [0, 0], ArrowRight: [2, 0], u: [0, 1], U: [0, 1], j: [0, -1], J: [0, -1], l: [3, 0], L: [3, 0], t: [4, 0], T: [4, 0] }[e.key];
       if (m) { e.preventDefault(); trackResult(tb, park.addTrack(tb, m[0], m[1])); renderPanel(); updateHud(); return; }
       if (e.key === 'Backspace') { e.preventDefault(); if (park.undoTrack(tb) === 'ok') A.play('remove'); renderPanel(); updateHud(); return; }
     }
@@ -780,9 +794,11 @@
   }
   function showWin() {
     const i = SCENARIOS.findIndex(s => s.id === park.scn.id);
-    const next = SCENARIOS[i + 1];
+    const id = park.scn.id;
+    const opened = SCENARIOS.filter((s, j) => !s.sandbox && (s.after ? s.after === id : j === i + 1));
+    const next = opened[0];
     showModal(`<h1>Goal complete!</h1><p><b>${esc(park.scn.name)}</b> hit ${park.guests.length} guests and a ${Math.round(park.rating)} rating in ${park.monthName} of Year ${park.year}.</p>
-      ${next && !next.sandbox ? `<p>Unlocked: <b>${esc(next.name)}</b>.</p>` : ''}
+      ${opened.length ? `<p>Unlocked: <b>${opened.map(s => esc(s.name)).join('</b> and <b>')}</b>.</p>` : ''}
       <button class="bigplay" data-act="closeModal">Keep building here</button>
       ${next ? `<button class="btn pri" data-act="pick" data-id="${next.id}">Play ${esc(next.name)} →</button>` : ''}`);
   }

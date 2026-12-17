@@ -35,11 +35,17 @@
   // ---------- custom coaster track ----------
   const DX4 = [1, 0, -1, 0], DY4 = [0, 1, 0, -1];
   const HZ = 9; // px per track height step
+  const LOOP_R = 13;
   function trackPt(t, f) {
     const cx = (t.x + 0.5) * T, cy = (t.y + 0.5) * T;
     const ex = cx - DX4[t.din] * T / 2, ey = cy - DY4[t.din] * T / 2;
     const xx = cx + DX4[t.dout] * T / 2, xy = cy + DY4[t.dout] * T / 2;
     let px, py;
+    if (t.t === 3) { // vertical loop: forward, up and over, back down
+      const a = f * TAU, along = Math.sin(a) * LOOP_R * 0.9;
+      px = ex + (xx - ex) * f + DX4[t.din] * along; py = ey + (xy - ey) * f + DY4[t.din] * along * 0.35;
+      return [px, py, t.h0 * HZ + (1 - Math.cos(a)) * LOOP_R];
+    }
     if (t.din === t.dout) { px = ex + (xx - ex) * f; py = ey + (xy - ey) * f; }
     else { const u = 1 - f; px = u * u * ex + 2 * u * f * cx + f * f * xx; py = u * u * ey + 2 * u * f * cy + f * f * xy; }
     return [px, py, (t.h0 + (t.h1 - t.h0) * f) * HZ];
@@ -68,49 +74,93 @@
     const k = Math.floor(s);
     return trackPt(ci.tiles[k], s - k);
   }
-  function drawTrack(c, b) {
-    const tt = b.tt || [];
-    if (!tt.length) return;
+  function drawTrackTile(c, t) {
     const col = DEFS.custom.color;
-    // shadow
-    c.strokeStyle = 'rgba(0,0,0,0.16)'; c.lineWidth = 7; c.lineCap = 'round';
-    c.beginPath();
-    for (let k = 0; k < tt.length; k++) for (let f = 0; f <= 1; f += 0.25) { const [x, y] = trackPt(tt[k], f); if (k === 0 && f === 0) c.moveTo(x, y + 3); else c.lineTo(x, y + 3); }
-    c.stroke();
-    const order = tt.map((t, k) => k).sort((a, b2) => tt[a].y - tt[b2].y || a - b2);
-    for (const k of order) {
-      const t = tt[k];
-      const hm = Math.max(t.h0, t.h1);
-      const [mx, my, mh] = trackPt(t, 0.5);
-      if (hm > 0) {
-        c.strokeStyle = '#7d8794'; c.lineWidth = 2.2;
-        c.beginPath(); c.moveTo(mx - 4, my + 2); c.lineTo(mx - 1, my - mh); c.moveTo(mx + 4, my + 2); c.lineTo(mx + 1, my - mh); c.stroke();
-        if (mh > 20) { c.lineWidth = 1; c.beginPath(); c.moveTo(mx - 3, my - mh * 0.4); c.lineTo(mx + 3, my - mh * 0.7); c.stroke(); }
-        c.fillStyle = '#5b6470'; c.fillRect(mx - 6, my, 12, 3);
+    const hm = Math.max(t.h0, t.h1);
+    const [mx, my, mh] = trackPt(t.t === 3 ? Object.assign({}, t, { t: 0 }) : t, 0.5);
+    if (t.t === 4) { // tunnel mound
+      const cx = (t.x + 0.5) * T, cy = (t.y + 0.5) * T;
+      c.fillStyle = '#4f8a3f'; rr(c, t.x * T + 2, t.y * T + 3, T - 4, T - 6, 10); c.fill();
+      c.fillStyle = '#5fa04c'; rr(c, t.x * T + 5, t.y * T + 5, T - 10, T - 14, 8); c.fill();
+      c.fillStyle = '#2a2420';
+      for (const d of [t.din, (t.dout + 2) % 4]) { // openings face the way in and out
+        const ox = cx - DX4[d] * (T / 2 - 4), oy = cy - DY4[d] * (T / 2 - 4);
+        ell(c, ox, oy, DX4[d] ? 3 : 8, DX4[d] ? 8 : 3.5); c.fill();
       }
-      // ties
+      return;
+    }
+    if (hm > 0) {
+      c.strokeStyle = '#7d8794'; c.lineWidth = 2.2;
+      c.beginPath(); c.moveTo(mx - 4, my + 2); c.lineTo(mx - 1, my - mh); c.moveTo(mx + 4, my + 2); c.lineTo(mx + 1, my - mh); c.stroke();
+      if (mh > 20) { c.lineWidth = 1; c.beginPath(); c.moveTo(mx - 3, my - mh * 0.4); c.lineTo(mx + 3, my - mh * 0.7); c.stroke(); }
+      c.fillStyle = '#5b6470'; c.fillRect(mx - 6, my, 12, 3);
+    }
+    const steps = t.t === 3 ? 24 : 4;
+    if (t.t === 3) { // loop supports
+      c.strokeStyle = '#7d8794'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(mx - 6, my + 2); c.lineTo(mx, my - mh - LOOP_R * 2); c.lineTo(mx + 6, my + 2); c.stroke();
+    } else {
       c.strokeStyle = t.dh > 0 ? '#3a3f48' : '#5a4632'; c.lineWidth = 1.5;
       for (let f = 0.15; f < 1; f += 0.35) {
         const [ax, ay, ah] = trackPt(t, f), [bx, by] = trackPt(t, Math.min(1, f + 0.05));
         const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1;
         c.beginPath(); c.moveTo(ax - dy / L * 5, ay - ah + dx / L * 5); c.lineTo(ax + dy / L * 5, ay - ah - dx / L * 5); c.stroke();
       }
-      // rails
-      c.strokeStyle = col; c.lineWidth = 3.4; c.lineCap = 'round';
+    }
+    c.lineCap = 'round';
+    for (const [w, sc, off] of [[3.4, col, 0], [1, shade(col, 0.45), 1]]) {
+      c.strokeStyle = sc; c.lineWidth = w;
       c.beginPath();
-      for (let f = 0; f <= 1.001; f += 0.25) { const [x, y, h] = trackPt(t, f); if (f === 0) c.moveTo(x, y - h); else c.lineTo(x, y - h); }
+      for (let k = 0; k <= steps; k++) { const [x, y, h] = trackPt(t, k / steps); if (k === 0) c.moveTo(x, y - h - off); else c.lineTo(x, y - h - off); }
       c.stroke();
-      c.strokeStyle = shade(col, 0.45); c.lineWidth = 1;
-      c.beginPath();
-      for (let f = 0; f <= 1.001; f += 0.25) { const [x, y, h] = trackPt(t, f); if (f === 0) c.moveTo(x, y - h - 1); else c.lineTo(x, y - h - 1); }
-      c.stroke();
-      if (t.dh > 0) { // chain lift dashes
-        c.strokeStyle = '#ffe066'; c.lineWidth = 1; c.setLineDash([2, 3]);
-        const [ax, ay, ah] = trackPt(t, 0), [bx, by, bh] = trackPt(t, 1);
-        c.beginPath(); c.moveTo(ax, ay - ah); c.lineTo(bx, by - bh); c.stroke(); c.setLineDash([]);
-      }
     }
     c.lineCap = 'butt';
+    if (t.dh > 0) { // chain lift dashes
+      c.strokeStyle = '#ffe066'; c.lineWidth = 1; c.setLineDash([2, 3]);
+      const [ax, ay, ah] = trackPt(t, 0), [bx, by, bh] = trackPt(t, 1);
+      c.beginPath(); c.moveTo(ax, ay - ah); c.lineTo(bx, by - bh); c.stroke(); c.setLineDash([]);
+    }
+  }
+  function drawTrack(c, b, p) {
+    const tt = b.tt || [];
+    if (!tt.length) return;
+    const onPath = (t) => p.path[t.y * p.W + t.x];
+    // shadow
+    c.strokeStyle = 'rgba(0,0,0,0.16)'; c.lineWidth = 7; c.lineCap = 'round';
+    c.beginPath();
+    for (let k = 0; k < tt.length; k++) { if (tt[k].t === 4) continue; const a0 = trackPt(tt[k], 0), a1 = trackPt(tt[k], 1); c.moveTo(a0[0], a0[1] + 3); c.lineTo(a1[0], a1[1] + 3); }
+    c.stroke(); c.lineCap = 'butt';
+    const order = tt.map((t, k) => k).sort((a, b2) => tt[a].y - tt[b2].y || a - b2);
+    for (const k of order) {
+      const t = tt[k];
+      if (onPath(t)) continue; // tunnels stay hidden; raised track over paths is drawn above the guests
+      drawTrackTile(c, t);
+    }
+  }
+  function drawTrain(c, b) {
+    const d = b.cdef;
+    const running = b.phase === 'run';
+    const prog = running ? Math.min(1, b.runT / d.cyc) : 0;
+    const ci = circuit(b);
+    const n = ci.tiles.length;
+    let s = n; // parked in the station, nose at its exit
+    if (running) {
+      const tt = prog * ci.tot;
+      let k = 0; while (k < n - 1 && ci.times[k + 1] < tt) k++;
+      s = k + (tt - ci.times[k]) / Math.max(1e-6, ci.times[k + 1] - ci.times[k]);
+    }
+    const cars = d.cap > 16 ? 6 : 4;
+    for (let k = cars - 1; k >= 0; k--) {
+      const ss = s - 0.15 - k * 0.55;
+      const tile = ci.tiles[Math.floor(((ss % n) + n) % n)];
+      if (tile.t === 4) continue; // inside a tunnel
+      const [px, py, hz] = circPt(ci, ss);
+      c.fillStyle = 'rgba(0,0,0,0.18)'; ell(c, px, py + 3, 6, 3); c.fill();
+      c.fillStyle = k === 0 ? '#2a2a33' : (k % 2 ? '#f2c14e' : '#3a8ee0');
+      rr(c, px - 5.5, py - hz - 6, 11, 7, 2.5); c.fill();
+      if (k * 4 < b.riders.length) riderDot(c, px - 2.2, py - hz - 7, riderCol(b, k * 4));
+      if (k * 4 + 1 < b.riders.length) riderDot(c, px + 2.2, py - hz - 7, riderCol(b, k * 4 + 1));
+    }
   }
   // Where the next piece goes while building.
   function drawTrackCursor(c, b, now) {
@@ -524,25 +574,6 @@
           c.beginPath(); c.moveTo(x0 + w + 2, y0 + T / 2 - 6); c.lineTo(x0 + w + 12, y0 + T / 2); c.lineTo(x0 + w + 2, y0 + T / 2 + 6); c.fill();
           c.beginPath(); c.moveTo(x0 - 12, y0 + T / 2 - 6); c.lineTo(x0 - 2, y0 + T / 2); c.lineTo(x0 - 12, y0 + T / 2 + 6); c.fill();
         }
-        if (b.tt && b.done) {
-          const ci = circuit(b);
-          const n = ci.tiles.length;
-          let s = n; // parked in the station, nose at its exit
-          if (running) {
-            const tt = prog * ci.tot;
-            let k = 0; while (k < n - 1 && ci.times[k + 1] < tt) k++;
-            s = k + (tt - ci.times[k]) / Math.max(1e-6, ci.times[k + 1] - ci.times[k]);
-          }
-          const cars = b.riders.length > 16 || (d.cap > 16) ? 6 : 4;
-          for (let k = cars - 1; k >= 0; k--) {
-            const [px, py, hz] = circPt(ci, s - 0.15 - k * 0.55);
-            c.fillStyle = 'rgba(0,0,0,0.18)'; ell(c, px, py + 3, 6, 3); c.fill();
-            c.fillStyle = k === 0 ? '#2a2a33' : (k % 2 ? '#f2c14e' : '#3a8ee0');
-            rr(c, px - 5.5, py - hz - 6, 11, 7, 2.5); c.fill();
-            if (k * 4 < b.riders.length) riderDot(c, px - 2.2, py - hz - 7, riderCol(b, k * 4));
-            if (k * 4 + 1 < b.riders.length) riderDot(c, px + 2.2, py - hz - 7, riderCol(b, k * 4 + 1));
-          }
-        }
         break;
       }
       default:
@@ -720,7 +751,7 @@
       for (const b of p.buildings.values()) if (DEFS[b.type].cat === 'scenery') sc.push(b);
       sc.sort((a, b) => (a.y + a.h) - (b.y + b.h));
       for (const b of sc) drawScenery(c, b.type, b.x * T, b.y * T, hash(b.id * 17));
-      for (const b of p.buildings.values()) if (b.tt) drawTrack(c, b);
+      for (const b of p.buildings.values()) if (b.tt) drawTrack(c, b, p);
       // land you don't own: dim it and fence the edge
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const i = y * W + x;
@@ -806,6 +837,12 @@
         } else if (k === 1) drawGuest(c, o, z, rain);
         else if (k === 2) drawStaff(c, o);
         else if (k === 3) this.drawFountainSpray(c, o, now);
+      }
+      // coaster track over paths and trains go above guests
+      for (const [, k, o] of list) {
+        if (k !== 0 || !o.tt) continue;
+        for (const t of o.tt) if (t.t !== 4 && p.path[t.y * p.W + t.x]) drawTrackTile(c, t);
+        if (o.done) drawTrain(c, o);
       }
       if (ui && ui.ghost && ui.ghost.type && ui.ghost.show) this.drawGhostBuilding(c, p, ui.ghost, now);
       if (ui && ui.night !== false) this.drawNight(c, p, now, vx0, vy0, vx1, vy1, sc, ox, oy);

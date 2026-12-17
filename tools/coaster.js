@@ -18,7 +18,8 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
     const st = await p.evaluate(() => {
       const P = __pt.park; P.buyResearch("custom"); const gx = P.gate % P.W; const sy = P.H - 9, sx = gx + 3;
       for (let y = sy - 9; y < sy + 3; y++) for (let x = sx - 3; x < sx + 14; x++) for (let k = 0; k < 3; k++) P.bulldoze(x, y);
-      for (let x = gx; x < sx + 5; x++) P.placePath(x, sy + 2);
+      for (let x = gx; x < sx + 17; x++) P.placePath(x, sy + 2);
+      for (let y = sy - 2; y <= sy + 1; y++) { P.placePath(sx + 9, y); P.placePath(sx + 15, y); } // paths the track must cross
       for (let y = sy + 2; y < P.H - 1; y++) P.placePath(gx, y);
       __pt.R.cam.x = sx + 4; __pt.R.cam.y = sy - 2; __pt.R.cam.z = 1;
       return [sx, sy];
@@ -33,18 +34,22 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
     const placed = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return c ? [c.x, c.y, c.done, document.querySelector('#panel h3').textContent] : null; });
     await p.waitForTimeout(300);
     // lift hill, turn, drop, a camel hill, then auto-finish
-    const seq = ['0,1', '0,1', '0,1', '0,1', '0,1', '1,0', '0,-1', '0,-1', '0,-1', '0,-1', '1,0', '0,1', '0,-1', '0,0'];
+    // climb, cross a path high up, drop, loop, tunnel under a second path
+    const seq = ['0,1', '0,1', '0,1', '0,1', '0,0', '0,0', '0,-1', '0,-1', '0,-1', '0,-1', '3,0', '4,0', '0,0'];
     for (const s of seq) { const [tt, dh] = s.split(','); await tap(`#panel [data-act=trk][data-t="${tt}"][data-dh="${dh}"]`); await p.waitForTimeout(60); }
     await p.screenshot({ path: `shots/coaster-${d}-building.png` });
-    const mid = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return [c.track.length, c.cdef.exc, c.cdef.int]; });
+    const mid = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return [c.track.length, c.cdef.exc, c.cdef.int, c.track.map(x => x.t).join(''), __pt.park.over[__pt.park.idx(c.x + 9, c.y)] === c.id, __pt.park.over[__pt.park.idx(c.x + 15, c.y)] === c.id, !!__pt.park.path[__pt.park.idx(c.x + 15, c.y)]]; });
     await tap('#panel [data-act=trkAuto]'); await p.waitForTimeout(300);
-    const done = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return { pieces: c.track.length, done: c.done, open: c.open, connected: c.connected, exc: c.cdef.exc, int: c.cdef.int, cyc: c.cdef.cyc }; });
+    const done = await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); return { loops: c.cdef.loops, tunnels: c.cdef.tunnels, pieces: c.track.length, done: c.done, open: c.open, connected: c.connected, exc: c.cdef.exc, int: c.cdef.int, cyc: c.cdef.cyc }; });
     await p.evaluate(() => __pt.step(90)); await p.waitForTimeout(200);
     // catch a train mid-run for the screenshot
     await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); for (let k = 0; k < 400 && !(c.phase === 'run' && c.runT > c.cdef.cyc * 0.3); k++) __pt.step(0.1); __pt.paused = true; });
     await tap('#panel [data-act=close]').catch(() => {});
     await p.waitForTimeout(250);
     await p.screenshot({ path: `shots/coaster-${d}-running.png` });
+    await p.evaluate(() => { const c = [...__pt.park.buildings.values()].find(b => b.type === 'custom'); __pt.R.cam.x = c.x + 11; __pt.R.cam.y = c.y; __pt.R.cam.z = 1.7; document.querySelectorAll('.toast').forEach(t => t.remove()); });
+    await p.waitForTimeout(250);
+    await p.screenshot({ path: `shots/coaster-${d}-close.png` });
     const riders = await p.evaluate(() => [...__pt.park.buildings.values()].find(b => b.type === 'custom').riders_total);
     await p.evaluate(() => __pt.savePark ? __pt.savePark() : null);
     await p.evaluate(() => window.dispatchEvent(new Event('pagehide')));
