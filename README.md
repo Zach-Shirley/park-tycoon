@@ -5,7 +5,7 @@ An amusement park management sim for the browser. Lay paths, place rides, food s
 Play: https://zach-shirley.github.io/park-tycoon/
 
 - Nine scenarios with goals ("X guests and rating Y by the end of year Z") plus two sandbox maps (Meadow and Lakeland)
-- 16 rides, 5 stalls, facilities, path items and 8 kinds of scenery, all drawn in code
+- 17 rides, 5 stalls, facilities, path items and 8 kinds of scenery, all drawn in code
 - Guests pathfind on the path network, queue, ride, eat, litter, get sick and go home
 - Later parks start on a small plot: buy more land in 4×4 plots, each dearer than the last
 - Prices, upkeep and wages rise every year; rides lose their shine with age until you refurbish them
@@ -25,6 +25,6 @@ No build step: open `index.html` through any static server.
 
 - `node tools/serve.js` serves the folder on http://127.0.0.1:5397
 - `node tools/sim-player.js all` runs a simulated player through every scenario and reports how long each goal takes
-- `node tools/shot.js`, `node tools/ui.js`, `node tools/coaster.js`, `node tools/feedback.js`, `node tools/hints.js`, `node tools/rapids.js`, `node tools/s8.js`, `node tools/litter.js`, `node tools/polish2.js`, `node tools/s9.js`, `node tools/endq.js`, `node tools/trees.js`, `node tools/fee.js` and `node tools/snap.js` are headless browser smoke tests (Playwright, audio muted)
+- `node tools/shot.js`, `node tools/ui.js`, `node tools/coaster.js`, `node tools/feedback.js`, `node tools/hints.js`, `node tools/rapids.js`, `node tools/s8.js`, `node tools/litter.js`, `node tools/polish2.js`, `node tools/s9.js`, `node tools/endq.js`, `node tools/trees.js`, `node tools/fee.js` and `node tools/snap.js` are headless browser smoke tests (Playwright, audio muted); `node tools/all.js [url]` runs them all and fails on any page or console error
 
 All rights reserved; source is public to read.

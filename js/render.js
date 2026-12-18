@@ -427,6 +427,34 @@
         c.fillStyle = '#222'; c.fillRect(x0 + w - 16 + Math.sin(now * 0.001) * 6, gy - 2, 1.5, 2); c.fillRect(x0 + w - 13 + Math.sin(now * 0.001) * 6, gy - 2, 1.5, 2);
         break;
       }
+      case 'pendulum': {
+        pad(c, x0, y0, w, h, col);
+        const px = cx, py = y0 - 30;
+        // A-frame legs
+        c.strokeStyle = '#8a8f98'; c.lineWidth = 5;
+        c.beginPath(); c.moveTo(cx - 40, y0 + h - 8); c.lineTo(px, py); c.lineTo(cx + 40, y0 + h - 8); c.stroke();
+        c.strokeStyle = '#6c717a'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx - 28, y0 + h - 30); c.lineTo(cx + 28, y0 + h - 30); c.stroke();
+        // the arm swings further as the cycle builds, past level at the peak
+        const amp = running ? Math.min(1, prog * 3, (1 - prog) * 3) : 0;
+        const swing = Math.sin(now * 0.0028) * 1.75 * amp;
+        const L = 78;
+        const ex = px + Math.sin(swing) * L, ey = py + Math.cos(swing) * L;
+        c.strokeStyle = '#3d3f46'; c.lineWidth = 6; c.beginPath(); c.moveTo(px, py); c.lineTo(ex, ey); c.stroke();
+        c.strokeStyle = col; c.lineWidth = 3; c.beginPath(); c.moveTo(px, py); c.lineTo(ex, ey); c.stroke();
+        // spinning gondola: a disc of outward-facing seats
+        const spin = running ? now * 0.004 : 0;
+        c.fillStyle = 'rgba(0,0,0,0.18)'; ell(c, ex, ey + 4, 22, 8); c.fill();
+        c.fillStyle = shade(col, -0.25); ell(c, ex, ey + 2, 21, 8); c.fill();
+        c.fillStyle = col; ell(c, ex, ey, 21, 8); c.fill();
+        c.fillStyle = '#ffd43b'; ell(c, ex, ey, 6, 2.5); c.fill();
+        for (let k = 0; k < 10; k++) {
+          const ang = spin + k / 10 * TAU, sx = ex + Math.cos(ang) * 17, sy = ey + Math.sin(ang) * 6;
+          c.fillStyle = k % 2 ? '#fff' : '#ffd43b'; ell(c, sx, sy, 2.6, 2); c.fill();
+          if (k < b.riders.length / 2 && Math.sin(ang) > -0.3) riderDot(c, sx, sy - 2, riderCol(b, k));
+        }
+        c.fillStyle = '#3d3f46'; ell(c, px, py, 5, 5); c.fill();
+        break;
+      }
       case 'ship': {
         pad(c, x0, y0, w, h, col);
         const px = cx, py = y0 + 2;
