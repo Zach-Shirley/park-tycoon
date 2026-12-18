@@ -142,7 +142,8 @@ function runBot(scnId, maxYears, skill, log) {
     const rideTypes = Object.keys(DEFS).filter(k => DEFS[k].cat === 'ride' && !DEFS[k].custom && p.unlocked.has(k));
     const have = {};
     for (const b of rides) have[b.type] = (have[b.type] || 0) + 1;
-    rideTypes.sort((a, b) => (DEFS[b].exc / (1 + (have[b] || 0))) - (DEFS[a].exc / (1 + (have[a] || 0))));
+    const dry = k => (p.scn.rainy && (DEFS[k].covered || DEFS[k].wet) ? 1.5 : 1); // a player who read the scenario favors rain-proof rides
+    rideTypes.sort((a, b) => (DEFS[b].exc * dry(b) / (1 + (have[b] || 0))) - (DEFS[a].exc * dry(a) / (1 + (have[a] || 0))));
     for (const t of rideTypes) {
       if (p.cash > p.costOf(t) + 800) { if (place(t)) break; }
     }
@@ -182,7 +183,7 @@ function runBot(scnId, maxYears, skill, log) {
     }
     if (p.completed && completedAt === null) { completedAt = p.t; if (!log) break; }
   }
-  return { scn: scnId, coaster: coasterLog, completedAt, guests: p.guests.length, rating: Math.round(p.rating), cash: Math.round(p.cash), wall: Date.now() - t0, maxTick, years: p.year, rides: p.rides.length };
+  return { scn: scnId, coaster: coasterLog, completedAt, guests: p.guests.length, rating: Math.round(p.rating), cash: Math.round(p.cash), wall: Date.now() - t0, maxTick, years: p.year, rides: p.rides.length, rainproof: p.rides.filter(b => DEFS[b.type].covered || DEFS[b.type].wet).length };
 }
 function topThoughts(t) { return Object.entries(t || {}).sort((a, b) => b[1] - a[1]).slice(0, 5); }
 

@@ -1203,9 +1203,10 @@
       const w = this.weather;
       if (this.t < w.until) return;
       const r = this.rand;
-      if (w.rain) { w.rain = false; w.until = this.t + 140 + r() * 260; this.emit({ k: 'sun' }); }
+      const wet = this.scn.rainy || 0; // rainy scenarios: shorter dry spells, longer showers
+      if (w.rain) { w.rain = false; w.until = this.t + (140 + r() * 260) / (1 + 2 * wet); this.emit({ k: 'sun' }); }
       else {
-        w.rain = true; w.until = this.t + 25 + r() * 35;
+        w.rain = true; w.until = this.t + (25 + r() * 35) * (1 + wet);
         // outdoor queues give up
         for (const b of this.rides) {
           if (DEFS[b.type].covered || DEFS[b.type].wet || !b.queue.length) continue;

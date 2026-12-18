@@ -116,6 +116,7 @@
     const s = park.scn;
     showModal(`<h2>${esc(s.name)}</h2><p>${esc(s.blurb)}</p>
       ${s.sandbox ? '<p>No goals. Build whatever you like.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests in the park and a rating of ${s.goalRating}${coasterGoal(s)}, all at once, by <b>${park.deadlineText()}</b>.</p>`}
+      ${s.rainy ? '<p>🌧️ <b>Rainy here:</b> open-air rides empty in the rain. Covered rides (☂️) and water rides (💦) keep running, and River Rapids is ready to build.</p>' : ''}
       <p class="muted">Starting cash ${money(park.cash)}. Guests arrive at the gate at the bottom of the map.</p>
       <button class="bigplay" data-act="closeModal">Open the gates</button>`);
   }
@@ -764,6 +765,7 @@
     if (meta.ach[id]) return;
     meta.ach[id] = Date.now(); saveMeta();
     const a = ACHIEVEMENTS.find(x => x.id === id);
+    if (!a) return;
     A.play('ach');
     toast(`🏆 <b>${esc(a.name)}</b> — ${esc(a.desc)}`, 'tach', 4000);
   }
