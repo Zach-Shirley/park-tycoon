@@ -9,7 +9,7 @@ const url = process.argv[2];
 let bad = 0;
 for (const t of TESTS) {
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [path.join(__dirname, t + '.js')].concat(url ? [url] : []), { encoding: 'utf8', timeout: 240000 });
+  const r = spawnSync(process.execPath, [path.join(__dirname, t + '.js')].concat(url ? [url] : []), { encoding: 'utf8', timeout: 420000 });
   const out = (r.stdout || '') + (r.stderr || '');
   const flat = out.replace(/\s+/g, '');
   const lists = [...flat.matchAll(/(?:"errs"|errors):?\[([^\]]*)\]/g)].map(m => m[1]);

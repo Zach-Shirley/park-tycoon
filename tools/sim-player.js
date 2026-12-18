@@ -1,5 +1,7 @@
 // Headless simulated player: builds a sensible park and reports how long each scenario takes.
 // Usage: node tools/sim-player.js [scenarioId|all] [maxYears] [skill 0..1]
+// PT_SEED=n makes the player's own choices repeatable (the park itself is already seeded).
+if (process.env.PT_SEED) { let a = (+process.env.PT_SEED >>> 0) || 1; Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const { Park, YEAR_SECONDS } = require('../js/sim.js');
 const D = require('../js/data.js');
 const { DEFS } = D;
