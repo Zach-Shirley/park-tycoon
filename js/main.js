@@ -853,7 +853,7 @@
   }
 
   // ---------- one-time hints ----------
-  let hintT = 0, litterWarnT = -1e9, litterHigh = 0, queueWarnT = -1e9;
+  let hintT = 0, litterWarnT = -1e9, litterHigh = 0, queueWarnT = -1e9, feeWarnT = -1e9;
   function hints() {
     if (!park || paused || !$('#modal').classList.contains('hidden')) return;
     hintT += 0.25;
@@ -868,6 +868,9 @@
       for (const b of park.rides) { const q = b.queue.length / (park.rdef(b).cap || 10); if (q > wq) { wq = q; worst = b; } }
       if (worst && worst.queue.length >= 8) { queueWarnT = park.t; toast(`⏳ Long queues: ${worst.queue.length} waiting at the ${esc(DEFS[worst.type].name)}. Build a second one nearby so guests spread out, or tap it and raise the ticket price.`, '', 6500); }
     }
+    // entry fee well under what visitors find fair: say how much they'd pay (fair price as in the Park panel)
+    const fairFee = Math.round(8 + park.parkValue() * 0.5);
+    if (!park.scn.sandbox && park.t > MONTH_SECONDS && park.entryFee < fairFee * 0.6 && fairFee - park.entryFee >= 5 && park.t - feeWarnT > MONTH_SECONDS * 3) { feeWarnT = park.t; toast(`💵 Guests would pay about ${money(fairFee)} to get in, but the entry fee is ${money(park.entryFee)}. Raise the entry fee in 🏰 Park.`, '', 6500); }
     if (!meta.dipTip && !park.scn.sandbox && park.t < MONTH_SECONDS * 2 && park.rating < 470 && park.guests.length >= 5) { meta.dipTip = true; saveMeta(); toast('⭐ The rating dips at first: a new park has few rides. More rides, happy guests and clean paths raise it. Tap ⭐ for details.', '', 7000); }
   }
   function ratingInfo() {
