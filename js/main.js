@@ -594,6 +594,23 @@
     let x = Math.floor(wx - d.w / 2 + 0.5), y = Math.floor(wy - d.h / 2 + 0.5);
     // near the map edge (often just above the banner), keep the footprint on the map instead of hanging off it
     if (d.w > 1 || d.h > 1) { if (park.inB(Math.floor(wx), Math.floor(wy))) { x = Math.max(0, Math.min(park.W - d.w, x)); y = Math.max(0, Math.min(park.H - 1 - d.h, y)); } }
+    // rides and stalls: if the centred spot doesn't fit or misses the path, try the spots one tile over that still
+    // cover the tapped tile, and take the nearest one that fits with its front on a path (even sizes are ambiguous)
+    if (d.cat !== 'pathitem' && d.cat !== 'scenery' && !d.custom && park.inB(Math.floor(wx), Math.floor(wy))) {
+      const fits = (cx, cy) => park.canBuild(tool.type, cx, cy) === 'ok';
+      const onPath = (cx, cy) => { for (let k = cx; k < cx + d.w; k++) if (park.inB(k, cy + d.h) && park.path[park.idx(k, cy + d.h)]) return true; for (let k = cy; k < cy + d.h; k++) for (const sx of [cx - 1, cx + d.w]) if (park.inB(sx, k) && park.path[park.idx(sx, k)]) return true; return false; };
+      if (!(fits(x, y) && onPath(x, y))) {
+        const tx0 = Math.floor(wx), ty0 = Math.floor(wy);
+        let best = null, bs = -1;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const cx = x + dx, cy = y + dy;
+          if (tx0 < cx || tx0 >= cx + d.w || ty0 < cy || ty0 >= cy + d.h || !fits(cx, cy)) continue;
+          const sc = (onPath(cx, cy) ? 10 : 0) - Math.abs(dx) - Math.abs(dy);
+          if (sc > bs) { bs = sc; best = [cx, cy]; }
+        }
+        if (best && (bs >= 8 || !fits(x, y))) [x, y] = best;
+      }
+    }
     const ok = park.canBuild(tool.type, x, y) === 'ok';
     const tiles = [];
     const free = (xx, yy) => { if (!park.inB(xx, yy) || yy === park.H - 1) return false; const i = park.idx(xx, yy); return d.cat === 'pathitem' ? !!park.path[i] : !park.terrain[i] && !park.path[i] && park.occ[i] < 0 && park.over[i] < 0 && !!park.owned[i]; };
@@ -673,7 +690,7 @@
         }
       }
     }
-    if (r === 'ok' && tool.kind === 'build') clearToasts('place');
+    if (r === 'ok' && (!tool || tool.kind === 'build')) clearToasts('place');
     if (r === 'cash' && performance.now() - paintErr > 1200) { paintErr = performance.now(); A.play('error'); toast('Not enough cash. Borrow in 🏰 Park → Finances, or earn more first.', '', 2600, 'place'); }
     else if (r === 'blocked' && !painting) { A.play('error'); toast("Can't build there.", '', 2600, 'place'); }
     else if (r === 'blocked' && tool.kind === 'build' && DEFS[tool.type].cat === 'pathitem' && p.inB(x, y) && !p.path[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); A.play('error'); toast(`${DEFS[tool.type].name}s go on a path tile: tap the path itself.`, '', 2600, 'place'); }
