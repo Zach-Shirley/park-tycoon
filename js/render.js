@@ -462,6 +462,35 @@
         }
         break;
       }
+      case 'rapids': {
+        c.fillStyle = 'rgba(0,0,0,0.12)'; rr(c, x0 + 3, y0 + 5, w - 4, h - 4, 20); c.fill();
+        c.fillStyle = '#7fb069'; rr(c, x0 + 1, y0 + 1, w - 2, h - 2, 18); c.fill();
+        const rx = w / 2 - 17, ry = h / 2 - 17;
+        const pt = (u) => [cx + Math.cos(u) * rx * (1 + 0.1 * Math.sin(3 * u)), cy + Math.sin(u) * ry * (1 + 0.14 * Math.cos(2 * u))];
+        const trace = () => { c.beginPath(); for (let k = 0; k <= 48; k++) { const [px, py] = pt(k / 48 * TAU); if (k) c.lineTo(px, py); else c.moveTo(px, py); } c.closePath(); };
+        c.lineJoin = 'round';
+        trace(); c.strokeStyle = '#a3906e'; c.lineWidth = 22; c.stroke();
+        trace(); c.strokeStyle = '#3c9fd6'; c.lineWidth = 16; c.stroke();
+        c.setLineDash([3, 7]); c.lineDashOffset = -now * 0.05; trace(); c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 3; c.stroke(); c.setLineDash([]); c.lineDashOffset = 0;
+        // rocks on the island
+        c.fillStyle = '#8d8f96';
+        for (let k = 0; k < 5; k++) { ell(c, cx - 26 + hash(k + 7) * 52, cy - 14 + hash(k + 19) * 28, 4 + hash(k) * 4, 3 + hash(k + 3) * 2); c.fill(); }
+        c.fillStyle = '#4f8f3a'; ell(c, cx + 4, cy - 2, 8, 6); c.fill();
+        // dock at the bottom
+        c.fillStyle = '#9b7247'; c.fillRect(cx - 14, y0 + h - 14, 28, 9);
+        const N = 3;
+        for (let k = 0; k < N; k++) {
+          const u = Math.PI / 2 + (running ? prog * TAU : 0) + k * TAU / N;
+          const [px, py] = pt(u);
+          c.fillStyle = 'rgba(0,0,0,0.18)'; ell(c, px + 1, py + 2, 8, 6); c.fill();
+          c.fillStyle = '#f08a24'; ell(c, px, py, 8, 6.5); c.fill();
+          c.fillStyle = '#ffd9a8'; ell(c, px, py - 0.5, 5, 4); c.fill();
+          const spin = (running ? now * 0.004 : 0) + k;
+          for (let q = 0; q < 4; q++) if (k * 4 + q < b.riders.length) riderDot(c, px + Math.cos(spin + q * TAU / 4) * 4.5, py + Math.sin(spin + q * TAU / 4) * 3.4, riderCol(b, k * 4 + q));
+          if (running && hash(k + Math.floor(now / 160)) < 0.35) { c.fillStyle = 'rgba(255,255,255,0.85)'; for (let q = 0; q < 3; q++) { ell(c, px - 8 + hash(q + k * 5 + Math.floor(now / 90)) * 16, py - 6 + hash(q * 7 + Math.floor(now / 90)) * 4, 1.8, 1.8); c.fill(); } }
+        }
+        break;
+      }
       case 'tower': {
         pad(c, x0, y0, w, h, col);
         const top = y0 - 92;

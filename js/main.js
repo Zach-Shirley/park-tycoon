@@ -231,7 +231,7 @@
       el.className = 'card-item' + (un ? '' : ' locked') + (un && park.cash < park.costOf(type) ? ' poor' : '') + (tool && tool.type === type ? ' sel' : '');
       el.dataset.type = type;
       el.appendChild(thumb(type));
-      const info = def.custom ? '<span class="ex">You design the track</span>' : def.cat === 'ride' ? `<span class="ex">Thrill ${def.exc.toFixed(1)} · Int ${def.int.toFixed(1)}</span>` : `<span class="ex">${esc(def.desc.split('.')[0])}</span>`;
+      const info = def.custom ? '<span class="ex">You design the track</span>' : def.cat === 'ride' ? `<span class="ex">Thrill ${def.exc.toFixed(1)} · Int ${def.int.toFixed(1)}${def.wet ? " · 💦" : def.covered ? " · ☂️" : ""}</span>` : `<span class="ex">${esc(def.desc.split('.')[0])}</span>`;
       el.insertAdjacentHTML('beforeend', `<span class="nm">${esc(def.name)}</span>${info}<span class="cost">${un ? money(park.costOf(type)) : '🔬 ' + money(def.research)}</span>`);
       el.title = def.desc;
       d.appendChild(el);

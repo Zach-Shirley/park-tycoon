@@ -703,7 +703,7 @@
         const d = f[i]; if (d === INF) continue;
         const def = this.rdef(b);
         if (def.int > g.tolMax + 0.6) { tooWild++; if (!g.sc) g.sc = {}; if (!g.sc[b.id]) { g.sc[b.id] = 1; b.mScared = (b.mScared || 0) + 1; } continue; }
-        if (this.weather.rain && !def.covered && !(g.umbrella && r() < 0.25)) { rained++; continue; }
+        if (this.weather.rain && !def.covered && !def.wet && !(g.umbrella && r() < 0.25)) { rained++; continue; }
         if (b.price > g.cash) continue;
         const val = this.rideValue(b);
         if (b.price > val * 1.4) { tooPricey++; continue; }
@@ -1208,7 +1208,7 @@
         w.rain = true; w.until = this.t + 25 + r() * 35;
         // outdoor queues give up
         for (const b of this.rides) {
-          if (DEFS[b.type].covered || !b.queue.length) continue;
+          if (DEFS[b.type].covered || DEFS[b.type].wet || !b.queue.length) continue;
           for (const g of b.queue) { if (g.umbrella && r() < 0.5) continue; this.releaseGuest(g, b, 'rain'); g.wanderT = 2; }
           b.queue = b.queue.filter(g => g.state === 'queue');
         }
