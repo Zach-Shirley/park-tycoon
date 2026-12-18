@@ -25,6 +25,7 @@
   let park = null;
   let speed = meta.speed || 1;
   let paused = false;
+  let holdClock = false; // a brand-new park waits for its first ride before the clock runs
   let tool = null; // {kind:'path'|'build'|'bulldoze', type}
   let drawerCat = null;
   let panel = null; // {kind, ref, tab}
@@ -71,6 +72,7 @@
   }
   function startPark(id, fresh) {
     if (park) savePark();
+    holdClock = false;
     const saved = !fresh && load('save:' + id, null);
     let offline = null;
     if (saved) {
@@ -123,7 +125,7 @@
       ${s.hot ? '<p>🥵 <b>Hot summers:</b> from June to August heatwaves make guests thirsty and send them to water rides (💦). The Splash Pad is ready to build.</p>' : ''}
       ${s.rainy ? '<p>🌧️ <b>Rainy here:</b> open-air rides empty in the rain. Covered rides (☂️) and water rides (💦) keep running, and River Rapids is ready to build.</p>' : ''}
       <p class="muted">Starting cash ${money(park.cash)}. Guests arrive at the gate at the bottom of the map.</p>
-      <button class="bigplay" data-act="closeModal">Open the gates</button>`);
+      <button class="bigplay" data-act="openGates">Open the gates</button>`);
   }
 
   // ---------- modal ----------
@@ -176,6 +178,7 @@
     A.unlock(); A.play('click');
     const act = t.dataset.act, id = t.dataset.id;
     if (act === 'closeModal') hideModal();
+    else if (act === 'openGates') { hideModal(); if (park && !park.rides.length && park.t < 1) holdClock = true; updateHud(); }
     else if (act === 'play') { const last = meta.last; if (last && load('save:' + last, null)) startPark(last); else startPark('s1', true); }
     else if (act === 'pick') showScnMenu(id);
     else if (act === 'cont') startPark(id);
@@ -205,13 +208,16 @@
       g.innerHTML = park.completed ? '🏆 Goal complete!' :
         `🎯 👥${park.guests.length}/${s.goalGuests}<span class="bar"><i style="width:${gp * 100}%"></i></span> ⭐${Math.round(park.rating)}/${s.goalRating}<span class="bar"><i style="width:${rp * 100}%"></i></span>${s.goalCoaster ? ` 🎢${park.bestCustomExc().toFixed(1)}/${s.goalCoaster} ` : ''}${park.failed ? 'Deadline passed' : monthsLeft + ' mo left'}`;
     }
-    $('#btnPause').classList.toggle('on', paused);
-    $('#btnPause').textContent = paused ? '▶' : '⏸';
+    $('#btnPause').classList.toggle('on', paused || holdClock);
+    $('#btnPause').textContent = paused || holdClock ? '▶' : '⏸';
     $('#btnSpeed').textContent = speed + '×';
     $('#btnMute').textContent = meta.muted ? '🔇' : '🔊';
-    $('#paused').classList.toggle('hidden', !paused);
+    if (holdClock && park.rides.length) { holdClock = false; toast('🎢 Your first ride is in, so the clock is running. Guests are on their way!', 'good', 3500); }
+    $('#paused').classList.toggle('hidden', !paused && !holdClock);
+    $('#paused').textContent = paused ? '⏸ Paused' : '⏳ Clock starts with your first ride';
+    { const sb = $('#subhud').getBoundingClientRect().bottom; $('#coach').style.top = Math.round(sb + 8) + 'px'; }
   }
-  $('#btnPause').onclick = () => { A.unlock(); paused = !paused; A.play('click'); updateHud(); };
+  $('#btnPause').onclick = () => { A.unlock(); if (holdClock) { holdClock = false; paused = false; A.play('click'); updateHud(); return; } paused = !paused; A.play('click'); updateHud(); };
   $('#btnSpeed').onclick = () => { A.unlock(); speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; paused = false; meta.speed = speed; saveMeta(); A.play('click'); updateHud(); };
   $('#btnMute').onclick = () => { meta.muted = !meta.muted; A.setMuted(meta.muted); saveMeta(); A.unlock(); A.play('click'); updateHud(); };
   $('#btnMenu').onclick = () => { A.unlock(); A.play('click'); savePark(); showTitle(); };
@@ -238,7 +244,7 @@
       el.className = 'card-item' + (un ? '' : ' locked') + (un && park.cash < park.costOf(type) ? ' poor' : '') + (tool && tool.type === type ? ' sel' : '');
       el.dataset.type = type;
       el.appendChild(thumb(type));
-      const info = def.custom ? '<span class="ex">You design the track</span>' : def.cat === 'ride' ? `<span class="ex">Thrill ${def.exc.toFixed(1)} · Int ${def.int.toFixed(1)}${def.wet ? " · 💦" : def.covered ? " · ☂️" : ""}</span>` : `<span class="ex">${esc(def.desc.split('.')[0])}</span>`;
+      const info = def.custom ? '<span class="ex">You design the track</span>' : def.cat === 'ride' ? `<span class="ex">Thrill ${def.exc.toFixed(1)} · Intensity ${def.int.toFixed(1)}${def.wet ? " · 💦" : def.covered ? " · ☂️" : ""}</span>` : `<span class="ex">${esc(def.desc.split('.')[0])}</span>`;
       el.insertAdjacentHTML('beforeend', `<span class="nm">${esc(def.name)}</span>${info}<span class="cost">${un ? money(park.costOf(type)) : '🔬 ' + money(def.research)}</span>`);
       el.title = def.desc;
       d.appendChild(el);
@@ -302,6 +308,22 @@
     markToolbar();
   }
   function closePanel() { if (camHome) { camGoal = camHome; camHome = null; } panel = null; selected = null; selectedGuest = null; follow = false; $('#panel').classList.add('hidden'); markToolbar(); }
+  // guests and rating month by month (last 12 months plus now), with the goal lines
+  function trendChart(p) {
+    const pts = p.history.slice(-12).map(f => ({ g: f.guests || 0, r: f.rating || 0, l: f.label })).concat([{ g: p.guests.length, r: Math.round(p.rating), l: 'now' }]);
+    if (pts.length < 2) return '<div class="muted" style="margin:6px 0">📈 A chart of guests and rating appears here after the first month.</div>';
+    const s = p.scn, W = 290, H = 84, pad = 4;
+    const gMax = Math.max(10, s.goalGuests || 0, ...pts.map(q => q.g)) * 1.08;
+    const X = i => pad + i * (W - pad * 2) / (pts.length - 1);
+    const Yg = v => H - pad - v / gMax * (H - pad * 2), Yr = v => H - pad - v / 999 * (H - pad * 2);
+    const line = (f, col) => `<polyline fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" points="${pts.map((q, i) => X(i).toFixed(1) + ',' + f(q).toFixed(1)).join(' ')}"/>`;
+    const goal = (y, col) => `<line x1="${pad}" x2="${W - pad}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${col}" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>`;
+    return `<div class="trend"><div class="muted">📈 Last ${pts.length - 1} months · <span style="color:#6be38b">● guests</span> <span style="color:#ffd43b">● rating</span>${s.sandbox ? '' : ' · dashed = goal'}</div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" role="img" aria-label="Guests and rating by month">
+        ${s.sandbox ? '' : goal(Yg(s.goalGuests), '#6be38b') + goal(Yr(s.goalRating), '#ffd43b')}
+        ${line(q => Yg(q.g), '#6be38b')}${line(q => Yr(q.r), '#ffd43b')}
+      </svg></div>`;
+  }
   function bar(v, col) { return `<span class="bar"><i style="width:${Math.max(0, Math.min(100, v))}%;background:${col}"></i></span>`; }
   function needRow(label, v, col) { return `<div class="need"><span>${label}</span>${bar(v, col)}<span>${Math.round(v)}</span></div>`; }
   function renderPanel() {
@@ -408,6 +430,7 @@
           <div><span>Avg happiness</span><b>${Math.round(p.avgHappy)}</b></div><div><span>Rating</span><b>${Math.round(p.rating)}</b></div>
           <div><span>Rides open</span><b>${p.rides.filter(b => b.open && b.connected).length}</b></div><div><span>Park value</span><b>${p.parkValue().toFixed(0)}</b></div>
           <div><span>Visitors ever</span><b>${fmt(p.stats.visitors)}</b></div><div><span>Litter</span><b>${p.litterCount}</b></div></div>`;
+        h += trendChart(p);
         const th = Object.entries(Object.keys(p.thoughts).length > 2 ? mergeCounts(p.thoughts, p.lastThoughts) : p.lastThoughts).sort((a, b) => b[1] - a[1]).slice(0, 8);
         h += `<div class="muted" style="margin-top:6px">What guests are thinking:</div><div class="thoughts">${th.map(([k, n]) => `<span>${THOUGHT_EMOJI[k] || ''} ${thoughtText(k)} ×${n}</span>`).join('') || '<span>Nothing yet</span>'}</div>`;
         if (p.pathCapped) h += `<p class="neg">🛤️ The park is full: about 5 guests fit per path tile (${p.pathTiles} tiles). Lay more paths, or more people won't come, even with ads.</p>`;
@@ -1002,7 +1025,7 @@
     fpsAcc += dt * 1000; fpsN++; if (fpsN > 120) { fpsAcc /= 2; fpsN /= 2; }
     dt = Math.min(dt, 0.25);
     if (!park) return;
-    if (!paused && $('#modal').classList.contains('hidden')) {
+    if (!paused && !holdClock && $('#modal').classList.contains('hidden')) {
       let simDt = dt * speed;
       while (simDt > 0) { const s = Math.min(0.06, simDt); park.tick(s); simDt -= s; }
       drainEvents();

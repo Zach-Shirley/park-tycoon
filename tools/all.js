@@ -3,7 +3,7 @@
 // coaster.js places a coaster station through the UI, which is what caught the 0b3d140 regression.
 const { spawnSync } = require('child_process');
 const path = require('path');
-const ALL = ['ui', 'oldsave', 'land', 'coaster', 'feedback', 'hints', 'rapids', 's8', 's9', 'litter', 'polish2', 'endq', 'trees', 'fee', 'snap'];
+const ALL = ['ui', 'oldsave', 'land', 'coaster', 'feedback', 'hints', 'rapids', 's8', 's9', 'litter', 'polish2', 'endq', 'trees', 'fee', 'snap', 'firstride', 'trend'];
 const TESTS = process.env.PT_TESTS ? process.env.PT_TESTS.split(',') : ALL;
 const url = process.argv[2];
 let bad = 0;

@@ -9,7 +9,8 @@ Play: https://zach-shirley.github.io/park-tycoon/
 - Guests pathfind on the path network, queue, ride, eat, litter, get sick and go home
 - Later parks start on a small plot: buy more land in 4×4 plots, each dearer than the last
 - Prices, upkeep and wages rise every year; rides lose their shine with age until you refurbish them
-- Tap ⭐ to see what moves the park rating
+- Tap ⭐ to see what moves the park rating; the Park overview charts guests and rating month by month against the goal
+- A new park waits for its first ride before the clock starts
 - Day and night, and rain: outdoor rides empty out while covered and water rides (💦) keep running, and umbrella stands sell
 - Custom Coaster: place a station, lay the track piece by piece (level, climbing and dropping turns, chain-lift climbs, drops, loops, tunnels), or let it finish the loop for you. Track 2+ high passes over paths and tunnels go under them. Drops, hills, loops and turns set its excitement and intensity
 - Coaster Canyon scenario (unlocks after Tight Budget): coaster fans flock to a great home-built coaster, and the goal needs one with excitement 7+
@@ -25,6 +26,6 @@ No build step: open `index.html` through any static server.
 
 - `node tools/serve.js` serves the folder on http://127.0.0.1:5397
 - `node tools/sim-player.js all` runs a simulated player through every scenario and reports how long each goal takes
-- `node tools/shot.js`, `node tools/ui.js`, `node tools/coaster.js`, `node tools/feedback.js`, `node tools/hints.js`, `node tools/rapids.js`, `node tools/s8.js`, `node tools/litter.js`, `node tools/polish2.js`, `node tools/s9.js`, `node tools/endq.js`, `node tools/trees.js`, `node tools/fee.js` and `node tools/snap.js` are headless browser smoke tests (Playwright, audio muted); `node tools/all.js [url]` runs them all and fails on any page or console error
+- `node tools/shot.js`, `node tools/ui.js`, `node tools/coaster.js`, `node tools/feedback.js`, `node tools/hints.js`, `node tools/rapids.js`, `node tools/s8.js`, `node tools/litter.js`, `node tools/polish2.js`, `node tools/s9.js`, `node tools/endq.js`, `node tools/trees.js`, `node tools/fee.js`, `node tools/snap.js`, `node tools/firstride.js` and `node tools/trend.js` are headless browser smoke tests (Playwright, audio muted); `node tools/all.js [url]` runs them all and fails on any page or console error
 
 All rights reserved; source is public to read.
