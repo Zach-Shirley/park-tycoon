@@ -404,12 +404,13 @@
         h += `<div class="row"><span>Entry fee</span><div class="stepper"><button data-act="fee-">−</button><b>${money(p.entryFee)}</b><button data-act="fee+">+</button></div></div>`;
         const fair = 8 + p.parkValue() * 0.5;
         h += `<div class="muted">Visitors find about <b>${money(Math.round(fair))}</b> fair for this park. ${p.entryFee > fair ? '<span class="neg">Fewer people will come.</span>' : ''} A high entry fee also makes guests stingier at rides.</div>`;
-        h += `<div class="grid"><div><span>Guests</span><b>${p.guests.length}</b></div><div><span>Want to visit</span><b>${Math.round(p.targetGuests)}</b></div>
+        h += `<div class="grid"><div><span>Guests</span><b>${p.guests.length}</b></div><div><span>Want to visit</span><b>${Math.round(p.targetGuests)}${p.pathCapped ? ' 🛤️' : ''}</b></div>
           <div><span>Avg happiness</span><b>${Math.round(p.avgHappy)}</b></div><div><span>Rating</span><b>${Math.round(p.rating)}</b></div>
           <div><span>Rides open</span><b>${p.rides.filter(b => b.open && b.connected).length}</b></div><div><span>Park value</span><b>${p.parkValue().toFixed(0)}</b></div>
           <div><span>Visitors ever</span><b>${fmt(p.stats.visitors)}</b></div><div><span>Litter</span><b>${p.litterCount}</b></div></div>`;
         const th = Object.entries(Object.keys(p.thoughts).length > 2 ? mergeCounts(p.thoughts, p.lastThoughts) : p.lastThoughts).sort((a, b) => b[1] - a[1]).slice(0, 8);
         h += `<div class="muted" style="margin-top:6px">What guests are thinking:</div><div class="thoughts">${th.map(([k, n]) => `<span>${THOUGHT_EMOJI[k] || ''} ${thoughtText(k)} ×${n}</span>`).join('') || '<span>Nothing yet</span>'}</div>`;
+        if (p.pathCapped) h += `<p class="neg">🛤️ The park is full: about 5 guests fit per path tile (${p.pathTiles} tiles). Lay more paths, or more people won't come, even with ads.</p>`;
         h += `<p class="muted">Rating rises with happy guests and more rides; litter, broken rides and sick guests drag it down. More rides and a better rating bring more visitors.</p>`;
       } else if (tab === 'money') {
         const cur = p.fin, last = p.history[p.history.length - 1];
@@ -599,6 +600,19 @@
     for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) tiles.push({ x: xx, y: yy, ok: ok || free(xx, yy) });
     ghost = { type: tool.type, x, y, ok, tiles, show: true };
   }
+  function blockReason(gh) {
+    const p = park, seen = new Set();
+    for (const t of gh.tiles) {
+      if (!p.inB(t.x, t.y) || t.y === p.H - 1) { seen.add('edge'); continue; }
+      const i = p.idx(t.x, t.y);
+      if (p.terrain[i]) seen.add('water');
+      else if (p.path[i]) seen.add('path');
+      else if (p.occ[i] >= 0) { const ob = p.buildings.get(p.occ[i]); seen.add(ob && DEFS[ob.type].cat === 'scenery' ? 'tree' : 'building'); }
+      else if (p.over[i] >= 0) seen.add('track');
+    }
+    const txt = { tree: 'Trees are in the way (🚜 Remove clears them).', water: 'Water is in the way.', path: 'It would sit on a path.', building: 'Something is already built there.', track: 'Coaster track runs overhead.', edge: 'It hangs off the edge of the map.' };
+    return [...seen].map(k => txt[k]).join(' ') || 'The red squares are blocked.';
+  }
   let lastPaint = null;
   function paintAt(sx, sy) {
     const [tx, ty] = tileAt(sx, sy);
@@ -642,7 +656,7 @@
     const p = park;
     if (!p.inB(x, y)) return;
     let r;
-    if (tool.kind === 'path') { r = p.placePath(x, y); if (r === 'ok') A.play('path', 40); }
+    if (tool.kind === 'path') { r = p.placePath(x, y); if (r === 'ok') A.play('path', 40); else if (p.inB(x, y) && p.occ[p.idx(x, y)] >= 0 && performance.now() - paintErr > 1500) { const ob = p.buildings.get(p.occ[p.idx(x, y)]); if (ob && DEFS[ob.type].cat === 'scenery') { paintErr = performance.now(); toast(`🌳 A ${DEFS[ob.type].name.toLowerCase()} is in the way, so the path has a gap there. Clear it with 🚜 Remove.`, '', 4000, 'place'); } } }
     else if (tool.kind === 'bulldoze') { r = p.bulldoze(x, y); if (r) { A.play('remove', 80); if (selected && !p.buildings.has(selected.id)) closePanel(); } }
     else {
       const d = DEFS[tool.type];
@@ -659,7 +673,7 @@
         }
       }
     }
-    if (r === 'ok') clearToasts('place');
+    if (r === 'ok' && tool.kind === 'build') clearToasts('place');
     if (r === 'cash' && performance.now() - paintErr > 1200) { paintErr = performance.now(); A.play('error'); toast('Not enough cash. Borrow in 🏰 Park → Finances, or earn more first.', '', 2600, 'place'); }
     else if (r === 'blocked' && !painting) { A.play('error'); toast("Can't build there.", '', 2600, 'place'); }
     else if (r === 'blocked' && tool.kind === 'build' && DEFS[tool.type].cat === 'pathitem' && p.inB(x, y) && !p.path[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); A.play('error'); toast(`${DEFS[tool.type].name}s go on a path tile: tap the path itself.`, '', 2600, 'place'); }
@@ -764,7 +778,7 @@
         else {
           A.play('error');
           const dd = DEFS[tool.type];
-          toast(ghost.tiles.some(t => park.inB(t.x, t.y) && !park.owned[park.idx(t.x, t.y)]) ? "You don't own that land yet. Buy it in 🏰 Park → Buy land." : `Doesn't fit: ${dd.name} needs ${dd.w}×${dd.h} clear grass (red squares are blocked). Press and drag to slide it into place.`, '', 3500, 'place');
+          toast(ghost.tiles.some(t => park.inB(t.x, t.y) && !park.owned[park.idx(t.x, t.y)]) ? "You don't own that land yet. Buy it in 🏰 Park → Buy land." : `Doesn't fit: ${dd.name} needs ${dd.w}×${dd.h} clear grass. ${blockReason(ghost)} Press and drag to slide it into place.`, '', 3500, 'place');
           if (e.pointerType !== 'mouse') { const gk = ghost; setTimeout(() => { if (ghost === gk) ghost = null; }, 1600); }
         }
       }

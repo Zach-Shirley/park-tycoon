@@ -1145,6 +1145,7 @@
       if (this.scn.coasterFans) for (const b of this.rides) if (b.tt && b.done && b.open && b.connected) { const x = this.effExc(b); base += x * x * this.scn.coasterFans; }
       if (base > 500) base = 500 + Math.pow(base - 500, 0.85); // big parks need ever more to grow
       let target = base * rf * ff * (1 + boost);
+      this.pathCapped = target > (this.pathTiles || 0) * 5;
       target = Math.min(target, (this.pathTiles || 0) * 5, 2500);
       this.targetGuests = target;
       return target;

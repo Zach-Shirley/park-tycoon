@@ -26,7 +26,7 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
   await p.tap('.card-item[data-type=bin]'); await p.waitForTimeout(200);
   const [bx, by] = await p.evaluate(() => { const P = __pt.park; return __pt.R.worldToScreen((P.gate % P.W) + 3.5, P.H - 3.5); });
   await p.touchscreen.tap(bx, by); await p.waitForTimeout(250);
-  const bin = await toastText();
+  const bin = (await toastText()) || ('snapped: ' + await p.evaluate(() => [...__pt.park.item].filter(v => v).length) + ' item(s) placed');
   console.log(JSON.stringify({ blocked, bin, errs }));
   await b.close();
 })();
