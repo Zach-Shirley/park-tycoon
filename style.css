@@ -27,6 +27,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 /* coach */
 #coach { position: absolute; left: 50%; transform: translateX(-50%); top: calc(84px + env(safe-area-inset-top)); max-width: min(420px, calc(100% - 20px)); background: #fff4d6; color: #3a2210; border-radius: 14px; padding: 10px 14px; font-size: 14px; font-weight: 600; box-shadow: 0 6px 24px rgba(0,0,0,0.35); z-index: 6; line-height: 1.35; }
 #coach b { color: #c2304a; }
+#coach .gotit { display: inline-block; margin-left: 6px; background: #c2304a; color: #fff; border-radius: 10px; padding: 3px 10px; font-size: 12px; font-weight: 800; }
 #coach .skip { float: right; margin-left: 8px; background: none; color: #a0705a; font-size: 12px; text-decoration: underline; }
 
 /* toolbar */
@@ -136,7 +137,10 @@ table.fin tr.tot td { font-weight: 800; border-top: 1px solid rgba(255,255,255,0
   #panel .trk .btn small { font-size: 9px; }
   #panel .trk.tab-1 .g2, #panel .trk.tab-2 .g1 { display: none; }
   #coach { top: calc(122px + env(safe-area-inset-top)); font-size: 13px; padding: 8px 12px; }
-  #panel { left: 6px; right: 6px; width: auto; top: auto; bottom: calc(66px + env(safe-area-inset-bottom)); max-height: 56%; border-radius: 16px 16px 12px 12px; }
+  #panel { left: 6px; right: 6px; width: auto; top: auto; bottom: calc(66px + env(safe-area-inset-bottom)); max-height: 42%; border-radius: 16px 16px 12px 12px; padding: 9px 11px 10px; font-size: 12px; }
+  #panel h3 { font-size: 15px; margin-bottom: 4px; }
+  #panel .grid { margin: 5px 0; gap: 2px 10px; }
+  #panel .row { margin: 4px 0; }
   .stat { padding: 5px 7px; font-size: 13px; }
   #hud { gap: 4px; padding-left: 6px; padding-right: 6px; }
   .hb { width: 33px; }

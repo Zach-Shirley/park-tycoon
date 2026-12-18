@@ -277,7 +277,7 @@
       if (t.kind === 'path') label = '🛤️ Paths: drag to lay · $12 a tile, bridges $40';
       else if (t.kind === 'bulldoze') label = '🚜 Remove: tap or drag';
       else if (t.kind === 'land') label = `🗺️ Buy land: tap a plot · ${money(park.landPrice())} each`;
-      else { const d = DEFS[t.type]; label = `${esc(d.name)} · ${money(park.costOf(t.type))}` + (d.cat === 'pathitem' ? ' · place on a path' : (d.cat === 'scenery' ? ' · drag to plant' : ' · entrance faces the path')); }
+      else { const d = DEFS[t.type]; label = `${esc(d.name)} · ${money(park.costOf(t.type))}` + (d.cat === 'pathitem' ? ' · tap a path, or drag along it' : (d.cat === 'scenery' ? ' · drag to plant' : ' · entrance faces the path')); }
       chip.innerHTML = `<span>${label}</span><button data-act="done">Done</button>`;
       chip.classList.remove('hidden');
     }
@@ -295,7 +295,7 @@
     $('#panel').classList.remove('hidden');
     markToolbar();
   }
-  function closePanel() { panel = null; selected = null; selectedGuest = null; follow = false; $('#panel').classList.add('hidden'); markToolbar(); }
+  function closePanel() { if (camHome) { camGoal = camHome; camHome = null; } panel = null; selected = null; selectedGuest = null; follow = false; $('#panel').classList.add('hidden'); markToolbar(); }
   function bar(v, col) { return `<span class="bar"><i style="width:${Math.max(0, Math.min(100, v))}%;background:${col}"></i></span>`; }
   function needRow(label, v, col) { return `<div class="need"><span>${label}</span>${bar(v, col)}<span>${Math.round(v)}</span></div>`; }
   function renderPanel() {
@@ -600,8 +600,34 @@
       const sxn = x0 < tx ? 1 : -1, syn = y0 < ty ? 1 : -1; let err = dx - dy;
       while (!(x0 === tx && y0 === ty)) { const e2 = 2 * err; if (e2 > -dy) { err -= dy; x0 += sxn; } else { err += dx; y0 += syn; } pts.push([x0, y0]); }
     } else pts.push([tx, ty]);
+    const first = !lastPaint;
     lastPaint = [tx, ty];
+    if (tool.kind === 'build' && DEFS[tool.type].cat === 'pathitem') { for (const [x, y] of pts) placePathItem(x, y, first); return; }
     for (const [x, y] of pts) applyTool(x, y, true);
+  }
+  // bins, benches and lamps: a tap just off the path snaps onto it; a drag drops one every few tiles
+  const ITEM_GAP = { bin: 3, bench: 2, lamp: 3 };
+  let dragItems = [];
+  function placePathItem(x, y, first) {
+    const p = park;
+    if (first) dragItems = [];
+    if (!p.inB(x, y)) return;
+    if (!p.path[p.idx(x, y)] || p.item[p.idx(x, y)]) {
+      if (!first) return;
+      let best = null, bd = 9;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (!p.inB(nx, ny) || !p.path[p.idx(nx, ny)] || p.item[p.idx(nx, ny)] || p.idx(nx, ny) === p.gate) continue;
+        const d = dx * dx + dy * dy; if (d < bd) { bd = d; best = [nx, ny]; }
+      }
+      if (best) [x, y] = best;
+    }
+    const gap = ITEM_GAP[tool.type] || 2;
+    if (!first && dragItems.some(([ix, iy]) => Math.max(Math.abs(ix - x), Math.abs(iy - y)) < gap)) return;
+    if (!first && (!p.path[p.idx(x, y)] || p.item[p.idx(x, y)])) return;
+    const before = p.ver;
+    applyTool(x, y, true);
+    if (p.ver !== before) dragItems.push([x, y]);
   }
   let paintErr = 0;
   function applyTool(x, y, painting) {
@@ -630,10 +656,13 @@
     else if (r === 'blocked' && tool.kind === 'build' && DEFS[tool.type].cat === 'pathitem' && p.inB(x, y) && !p.path[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); A.play('error'); toast(`${DEFS[tool.type].name}s go on a path tile: tap the path itself.`); }
     else if (r === 'blocked' && p.inB(x, y) && !p.owned[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); toast("You don't own that land yet. Buy it in 🏰 Park → Buy land."); }
   }
+  let camHome = null, camGoal = null;
   function revealAbovePanel(wx, wy) {
     if (window.innerWidth >= 640) return;
     const [, sy] = R.worldToScreen(wx, wy);
     if (sy < R.vh * 0.38) return;
+    if (!camHome) camHome = { x: R.cam.x, y: R.cam.y };
+    camGoal = null;
     R.cam.y += (sy - R.vh * 0.26) / (R.cam.z * 32); clampCam();
   }
   function pickAt(sx, sy) {
@@ -697,7 +726,7 @@
     } else if (gesture.mode === 'pan') {
       gesture.moved += Math.abs(dx) + Math.abs(dy);
       R.cam.x -= dx / (R.cam.z * 32); R.cam.y -= dy / (R.cam.z * 32); clampCam();
-      if (gesture.moved > 6) follow = false;
+      if (gesture.moved > 6) { follow = false; camHome = null; camGoal = null; }
       if (gesture.moved > 60 && !meta.panTip) { meta.panTip = true; saveMeta(); }
       if (e.pointerType === 'mouse') updateGhost(e.clientX, e.clientY);
     } else if (gesture.mode === 'paint') { paintAt(e.clientX, e.clientY); updateGhost(e.clientX, e.clientY); }
@@ -708,6 +737,7 @@
     pointers.delete(e.pointerId);
     if (!gesture || !pt) return;
     if (gesture.mode === 'pinch') { if (pointers.size === 0) gesture = null; return; }
+    if (gesture.mode === 'paint' && park.netDirty) { park.rebuildNetwork(); if (selected) renderPanel(); }
     if (gesture.mode === 'pan' && gesture.moved < 8 && gesture.button === 0 && e.type === 'pointerup') pickAt(e.clientX, e.clientY);
     if (gesture.mode === 'place' && e.type === 'pointerup' && tool && tool.kind === 'land') {
       const [tx, ty] = tileAt(e.clientX, e.clientY);
@@ -831,8 +861,26 @@
     { txt: 'Open <b>👷 Staff</b> and hire a <b>Cleaner</b> and a <b>Mechanic</b>. Litter and breakdowns pile up fast.', done: p => p.staff.length >= 2 },
     { txt: 'Now grow: tap <b>🛤️ Path</b> and drag to lay new paths, then add more rides. Tap any guest to see what they need.', done: p => p.rides.length >= 3 },
   ];
+  // short tips for every other scenario: shown one at a time, "Got it" moves on
+  const SCN_TIPS = {
+    s2: ['A river splits this map. Drag <b>🛤️ Path</b> straight across the water to build a bridge ($40 a tile).', 'Fill both banks: guests walk further for new rides, but put food, drinks and restrooms on each side.'],
+    s3: ['Money is tight. Start with cheap rides like the <b>Carousel</b> and <b>Spinning Cups</b>, and only buy research when you have spare cash.', 'Guests here are thrifty. In <b>🏰 Park</b>, keep the entry fee near the price visitors find fair.'],
+    s4: ['Trees block building. Use <b>🚜 Remove</b> to clear spots (it costs a little), and keep some trees near paths: beauty makes guests happier.', 'You start with only the middle of the map. Buy more plots in <b>🏰 Park → Buy land</b> as you grow.'],
+    s5: ['Wealthy guests notice looks. Flowers, trees and fountains near paths lift happiness and the rating.', 'Big goal, long deadline: research bigger rides early and buy land from <b>🏰 Park</b> as you need it.'],
+    s6: ['The big one. Hire about one <b>Mechanic</b> for every five rides and keep cleaners ahead of the litter.', 'Grow in rings: buy land, extend paths, then fill them. Bigger rides from <b>🔬 Research</b> draw bigger crowds.'],
+    s7: ['The <b>Custom Coaster</b> is ready. Build its station from <b>🎢 Rides</b>, then lay track: a tall lift hill, a big drop and a few hills make it exciting.', 'The better your best custom coaster, the more fans come. The goal needs one with excitement 7 or more.'],
+    s8: ['It rains a lot here. <b>Covered (☂️)</b> and <b>water (💦)</b> rides keep running in the rain; open-air rides empty out.', 'Build <b>Umbrella Stands</b> from <b>🍔 Food</b>. They sell only in the rain, and guests with an umbrella stay happier.'],
+  };
   function updateCoach() {
     const el = $('#coach');
+    if (park && park.scn.id !== 's1' && SCN_TIPS[park.scn.id] && !meta.tipsOff) {
+      const tips = SCN_TIPS[park.scn.id], seen = (meta.tips || {})[park.scn.id] || 0;
+      if (seen >= tips.length || !$('#modal').classList.contains('hidden')) { el.classList.add('hidden'); return; }
+      const key = park.scn.id + seen;
+      if (el.dataset.step !== key) { el.innerHTML = `<button class="skip" data-act="tipsoff">no tips</button>${seen + 1}/${tips.length} · ${tips[seen]} <button class="gotit" data-act="tipnext">Got it</button>`; el.dataset.step = key; }
+      el.classList.remove('hidden');
+      return;
+    }
     if (!park || meta.tut || park.scn.id !== 's1') { el.classList.add('hidden'); return; }
     const step = COACH.findIndex(s => !s.done(park));
     if (step < 0) { meta.tut = true; saveMeta(); el.classList.add('hidden'); toast('You know the basics. Hit the goal before the deadline!', 'good', 3500); return; }
@@ -840,7 +888,11 @@
     if (el.dataset.step !== String(step)) { el.innerHTML = html; el.dataset.step = step; }
     el.classList.remove('hidden');
   }
-  $('#coach').addEventListener('click', (e) => { if (e.target.closest('[data-act=skipcoach]')) { meta.tut = true; saveMeta(); updateCoach(); } });
+  $('#coach').addEventListener('click', (e) => {
+    if (e.target.closest('[data-act=skipcoach]')) { meta.tut = true; saveMeta(); updateCoach(); }
+    else if (e.target.closest('[data-act=tipnext]')) { A.play('click'); meta.tips = meta.tips || {}; meta.tips[park.scn.id] = (meta.tips[park.scn.id] || 0) + 1; saveMeta(); updateCoach(); }
+    else if (e.target.closest('[data-act=tipsoff]')) { meta.tipsOff = true; saveMeta(); updateCoach(); }
+  });
 
   // ---------- events from sim ----------
   function drainEvents() {
@@ -894,7 +946,11 @@
     if (keys.has('s') || keys.has('arrowdown')) R.cam.y += pan;
     if (keys.has('a') || keys.has('arrowleft')) R.cam.x -= pan;
     if (keys.has('d') || keys.has('arrowright')) R.cam.x += pan;
-    if (follow && selectedGuest && !selectedGuest.gone) { R.cam.x += (selectedGuest.x - R.cam.x) * 0.1; R.cam.y += (selectedGuest.y - R.cam.y) * 0.1; }
+    if (follow && selectedGuest && !selectedGuest.gone) { // keep the guest in the middle of the part of the screen you can see
+      const k = R.cam.z * 32, ox = cover.r / 2 / k, oy = (cover.b - cover.t) / 2 / k;
+      R.cam.x += (selectedGuest.x + ox - R.cam.x) * 0.1; R.cam.y += (selectedGuest.y + oy - R.cam.y) * 0.1; camHome = null;
+    }
+    if (camGoal) { R.cam.x += (camGoal.x - R.cam.x) * 0.18; R.cam.y += (camGoal.y - R.cam.y) * 0.18; if (Math.hypot(camGoal.x - R.cam.x, camGoal.y - R.cam.y) < 0.05) camGoal = null; }
     clampCam();
     R.draw(park, now, { ghost, selected, selectedGuest, night: meta.night !== false });
     if (now - lastHud > 250) { lastHud = now; updateHud(); updateCoach(); measureCover(); hints(); }
