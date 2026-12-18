@@ -837,9 +837,9 @@
     hintT += 0.25;
     if (!meta.panTip && hintT > 5) { meta.panTip = true; saveMeta(); toast('👆 Drag the map to look around. Pinch or scroll to zoom.', '', 6000); }
     // litter: warn when it is clearly piling up (checked every 0.25 s real time, needs 3 s in a row)
-    const lit = park.litterCount, lim = Math.max(15, park.guests.length * 0.1);
+    const lit = park.litterCount, lim = Math.max(10, park.guests.length * 0.06);
     litterHigh = lit > lim ? litterHigh + 1 : 0;
-    if (litterHigh >= 12 && park.t - litterWarnT > MONTH_SECONDS * 2) { litterWarnT = park.t; toast(`🗑️ Litter is piling up (${lit} pieces) and dragging the rating down. Hire more 👷 Cleaners and put Litter Bins on busy paths.`, '', 6000); }
+    if (litterHigh >= 8 && park.t - litterWarnT > MONTH_SECONDS * 2) { litterWarnT = park.t; toast(`🗑️ Litter is piling up (${lit} pieces) and dragging the rating down. Hire more 👷 Cleaners and put Litter Bins on busy paths.`, '', 6000); }
     if (!meta.dipTip && !park.scn.sandbox && park.t < MONTH_SECONDS * 2 && park.rating < 470 && park.guests.length >= 5) { meta.dipTip = true; saveMeta(); toast('⭐ The rating dips at first: a new park has few rides. More rides, happy guests and clean paths raise it. Tap ⭐ for details.', '', 7000); }
   }
   function ratingInfo() {

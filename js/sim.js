@@ -835,8 +835,8 @@
       if (this.weather.rain && !g.umbrella && g.state !== 'sit') { g.happy = Math.max(0, g.happy - dt * 0.12); g.age += dt * 0.5; if (this.rand() < dt * 0.02) this.think(g, 'rain'); }
       g.hunger = Math.min(100, g.hunger + dt * 0.30);
       const hot = this.weather.hot;
-      g.thirst = Math.min(100, g.thirst + dt * (hot ? 0.62 : 0.38));
-      if (hot && g.state !== 'sit' && g.state !== 'ride') { g.happy = Math.max(0, g.happy - dt * 0.04); if (this.rand() < dt * 0.01) this.think(g, 'hot'); }
+      g.thirst = Math.min(100, g.thirst + dt * (hot ? 0.55 : 0.38));
+      if (hot && g.state !== 'sit' && g.state !== 'ride') { g.happy = Math.max(0, g.happy - dt * 0.015); if (this.rand() < dt * 0.01) this.think(g, 'hot'); }
       g.toilet = Math.min(100, g.toilet + dt * 0.22);
       const tire = this.services.has('umbrellas') ? 0.075 : 0.1;
       if (g.state !== 'sit') g.energy = Math.max(0, g.energy - dt * tire);
@@ -1207,10 +1207,10 @@
     updateWeather() {
       const w = this.weather;
       const summer = [3, 4, 5].includes(this.month % MONTHS.length);
-      if (w.hot && (!summer || w.rain || this.t > (w.hotUntil || 0))) { w.hot = false; w.heatCheck = this.t + 20; this.emit({ k: 'cool' }); }
+      if (w.hot && (!summer || w.rain || this.t > (w.hotUntil || 0))) { w.hot = false; w.heatCheck = this.t + 70 + this.rand() * 70; this.emit({ k: 'cool' }); }
       if (!w.hot && !w.rain && summer && this.scn.hot && this.t >= (w.heatCheck || 0)) {
         w.heatCheck = this.t + 20;
-        if (this.rand() < this.scn.hot * 0.35) { w.hot = true; w.hotUntil = this.t + 60 + this.rand() * 90; this.emit({ k: 'heat' }); }
+        if (this.rand() < this.scn.hot * 0.35) { w.hot = true; w.hotUntil = this.t + 50 + this.rand() * 60; this.emit({ k: 'heat' }); }
       }
       if (this.t < w.until) return;
       const r = this.rand;
