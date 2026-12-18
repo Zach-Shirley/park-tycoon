@@ -15,6 +15,8 @@
     manor: { cat: 'ride', covered: true, name: 'Haunted Manor', w: 3, h: 3, cost: 3600, exc: 5.0, int: 3.0, cap: 12, cyc: 16, price: 8, rel: 0.96, upkeep: 45, research: 5000, color: '#5b5470', desc: 'Creaky halls and jump scares.' },
     ship: { cat: 'ride', name: 'Swinging Ship', w: 4, h: 3, cost: 4200, exc: 5.6, int: 6.2, cap: 18, cyc: 14, price: 8, rel: 0.94, upkeep: 50, research: 6500, color: '#b5713a', desc: 'A huge boat that swings to the sky.' },
     karts: { cat: 'ride', name: 'Go-Karts', w: 5, h: 4, cost: 6200, exc: 6.0, int: 4.0, cap: 8, cyc: 15, price: 10, rel: 0.93, upkeep: 60, research: 10000, color: '#e05a2a', desc: 'Race laps around a tight track.' },
+    splash: { cat: 'ride', wet: true, name: 'Splash Pad', w: 3, h: 3, cost: 1400, exc: 3.2, int: 0.8, cap: 20, cyc: 14, price: 3, rel: 0.98, upkeep: 20, research: 2500, color: '#4fc3e8', desc: 'Fountains and spray jets to run through. A cool-off on hot days.' },
+    slides: { cat: 'ride', wet: true, name: 'Water Slides', w: 3, h: 4, cost: 5400, exc: 5.9, int: 5.2, cap: 10, cyc: 12, price: 8, rel: 0.94, upkeep: 55, research: 9000, color: '#ff7a45', desc: 'Twisting tube slides from a tall tower into a pool.' },
     rapids: { cat: 'ride', wet: true, name: 'River Rapids', w: 5, h: 4, cost: 7800, exc: 6.4, int: 5.6, cap: 12, cyc: 16, price: 10, rel: 0.93, upkeep: 65, research: 12000, color: '#2f8fb8', desc: 'Round rafts spin down white water. Rain-proof: riders get soaked anyway.' },
     tower: { cat: 'ride', covered: true, name: 'Sky Tower', w: 2, h: 2, cost: 9000, exc: 5.2, int: 0.6, cap: 20, cyc: 20, price: 8, rel: 0.96, upkeep: 60, research: 16000, color: '#58c7c9', desc: 'A rising cabin with the best view in town.' },
     drop: { cat: 'ride', name: 'Drop Tower', w: 2, h: 2, cost: 11000, exc: 7.4, int: 8.0, cap: 12, cyc: 12, price: 12, rel: 0.92, upkeep: 75, research: 22000, color: '#d23c3c', desc: 'Up slowly. Down very, very fast.' },
@@ -85,8 +87,9 @@
     { id: 's6', name: 'Grand Park', w: 58, h: 50, cash: 25000, goalGuests: 1200, goalRating: 820, years: 9, wealth: 1.5, own: [24, 18], land: 110, trees: 160, ponds: 3, river: true, seed: 67, blurb: 'The big one. Build the region\'s favorite park.' },
     { id: 's7', name: 'Coaster Canyon', after: 's3', w: 46, h: 40, cash: 30000, goalGuests: 600, goalRating: 740, goalCoaster: 7, coasterFans: 3, unlock: ['custom'], years: 3, wealth: 1.2, own: [22, 20], land: 60, trees: 70, ponds: 1, river: false, seed: 77, blurb: 'Coaster fans come from miles away for a great home-built ride. Design one with excitement 7+.' },
     { id: 's8', name: 'Rainy Valley', after: 's2', w: 44, h: 38, cash: 15000, goalGuests: 360, goalRating: 660, years: 2, rainy: 0.8, unlock: ['rapids'], wealth: 1.1, trees: 90, ponds: 3, river: false, seed: 89, blurb: 'It rains here half the summer. Covered and water rides keep the crowds; umbrella stands do a roaring trade.' },
-    { id: 'sandbox', name: 'Sandbox: Meadow', w: 60, h: 52, cash: 1000000, goalGuests: 0, goalRating: 0, years: 0, wealth: 1.4, trees: 60, ponds: 2, river: false, seed: 99, sandbox: true, blurb: 'A million dollars, a big field and no deadline.' },
-    { id: 'sandbox2', name: 'Sandbox: Lakeland', w: 64, h: 56, cash: 1000000, goalGuests: 0, goalRating: 0, years: 0, wealth: 1.4, trees: 220, ponds: 4, lake: true, river: true, seed: 131, sandbox: true, blurb: 'A lake, a winding river and thick woods. Bridges and shorelines, no deadline.' },
+    { id: 's9', name: 'Summer Splash', after: 's8', w: 46, h: 40, cash: 18000, goalGuests: 700, goalRating: 760, years: 2, hot: 0.85, unlock: ['splash'], wealth: 1.15, trees: 60, ponds: 2, river: false, seed: 101, blurb: 'Long, hot summers. Water rides and plenty of drinks keep the crowds cool and happy.' },
+    { id: 'sandbox', name: 'Sandbox: Meadow', w: 60, h: 52, cash: 1000000, goalGuests: 0, goalRating: 0, years: 0, wealth: 1.4, trees: 60, ponds: 2, river: false, seed: 99, sandbox: true, hot: 0.3, blurb: 'A million dollars, a big field and no deadline.' },
+    { id: 'sandbox2', name: 'Sandbox: Lakeland', w: 64, h: 56, cash: 1000000, goalGuests: 0, goalRating: 0, years: 0, wealth: 1.4, trees: 220, ponds: 4, lake: true, river: true, seed: 131, sandbox: true, hot: 0.3, blurb: 'A lake, a winding river and thick woods. Bridges and shorelines, no deadline.' },
   ];
 
   const FIRST = ['Ava','Ben','Cleo','Dev','Eli','Fay','Gus','Hana','Ivo','Jade','Kai','Lena','Milo','Nia','Owen','Pia','Quin','Rosa','Sam','Tia','Uma','Vic','Wes','Xia','Yuri','Zoe','Ada','Bo','Cal','Dina','Ezra','Finn','Gia','Hugo','Iris','Joel','Kira','Leo','Maya','Ned','Ola','Pete','Rhea','Sol','Theo','Una','Vera','Will'];
@@ -121,6 +124,7 @@
     { id: 's6', name: 'Grand Champion', desc: 'Complete Grand Park.' },
     { id: 's7', name: 'Canyon Legend', desc: 'Complete Coaster Canyon.' },
     { id: 's8', name: 'Rain Dancer', desc: 'Complete Rainy Valley.' },
+    { id: 's9', name: 'Making Waves', desc: 'Complete Summer Splash.' },
   ];
 
   const api = { DEFS, STAFF, SERVICES, CAMPAIGNS, MONTHS, MONTH_SECONDS, DAYS_PER_MONTH, SCENARIOS, FIRST, LAST, ACHIEVEMENTS };

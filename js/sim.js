@@ -711,6 +711,7 @@
         const n = g.rides[b.id] || 0;
         const fit = def.int < g.tolMax - 6 ? 0.6 : 1;
         let s = exc * fit / (1 + n * 1.6) / (1 + d / distScale) / (1 + b.queue.length / (def.cap * 2.5));
+        if (this.weather.hot && def.wet) s *= 1.8;
         if (b.price > val) s *= 0.55;
         s *= 0.7 + r() * 0.6;
         best.push([s, b]);
@@ -833,7 +834,9 @@
       g.age += dt;
       if (this.weather.rain && !g.umbrella && g.state !== 'sit') { g.happy = Math.max(0, g.happy - dt * 0.12); g.age += dt * 0.5; if (this.rand() < dt * 0.02) this.think(g, 'rain'); }
       g.hunger = Math.min(100, g.hunger + dt * 0.30);
-      g.thirst = Math.min(100, g.thirst + dt * 0.38);
+      const hot = this.weather.hot;
+      g.thirst = Math.min(100, g.thirst + dt * (hot ? 0.62 : 0.38));
+      if (hot && g.state !== 'sit' && g.state !== 'ride') { g.happy = Math.max(0, g.happy - dt * 0.04); if (this.rand() < dt * 0.01) this.think(g, 'hot'); }
       g.toilet = Math.min(100, g.toilet + dt * 0.22);
       const tire = this.services.has('umbrellas') ? 0.075 : 0.1;
       if (g.state !== 'sit') g.energy = Math.max(0, g.energy - dt * tire);
@@ -938,10 +941,12 @@
             this.stats.rides++; b.riders_total++; b.monthRiders++;
             // what riders thought: 0 loved it, 1 fine, 2 too intense, 3 dull
             const dull = over <= 0 && (d.int < g.tolMax - 6 || exc < 3);
-            const kind = over > 0 ? 2 : dull ? 3 : exc > 6.5 ? 0 : 1;
+            const cooled = this.weather.hot && d.wet;
+            if (cooled) { g.thirst = Math.max(0, g.thirst - 20); g.happy = Math.min(100, g.happy + 6); }
+            const kind = over > 0 ? 2 : (dull && !cooled) ? 3 : exc > 6.5 ? 0 : 1;
             if (!b.mr) b.mr = [0, 0, 0, 0];
             b.mr[kind]++;
-            this.releaseGuest(g, b, kind === 2 ? (g.nausea > 55 ? 'woozy' : 'intense') : kind === 0 ? 'wow' : kind === 3 ? (this.rand() < 0.5 ? 'dull' : null) : (g.nausea > 55 ? 'woozy' : (this.rand() < 0.35 ? 'happy' : null)));
+            this.releaseGuest(g, b, cooled && kind !== 2 ? 'cool' : kind === 2 ? (g.nausea > 55 ? 'woozy' : 'intense') : kind === 0 ? 'wow' : kind === 3 ? (this.rand() < 0.5 ? 'dull' : null) : (g.nausea > 55 ? 'woozy' : (this.rand() < 0.35 ? 'happy' : null)));
           }
           b.riders = [];
           b.phase = 'load'; b.loadT = 0;
@@ -1201,12 +1206,18 @@
 
     updateWeather() {
       const w = this.weather;
+      const summer = [3, 4, 5].includes(this.month % MONTHS.length);
+      if (w.hot && (!summer || w.rain || this.t > (w.hotUntil || 0))) { w.hot = false; w.heatCheck = this.t + 20; this.emit({ k: 'cool' }); }
+      if (!w.hot && !w.rain && summer && this.scn.hot && this.t >= (w.heatCheck || 0)) {
+        w.heatCheck = this.t + 20;
+        if (this.rand() < this.scn.hot * 0.35) { w.hot = true; w.hotUntil = this.t + 60 + this.rand() * 90; this.emit({ k: 'heat' }); }
+      }
       if (this.t < w.until) return;
       const r = this.rand;
       const wet = this.scn.rainy || 0; // rainy scenarios: shorter dry spells, longer showers
       if (w.rain) { w.rain = false; w.until = this.t + (140 + r() * 260) / (1 + 2 * wet); this.emit({ k: 'sun' }); }
       else {
-        w.rain = true; w.until = this.t + (25 + r() * 35) * (1 + wet);
+        w.rain = true; w.until = this.t + (25 + r() * 35) * (1 + wet) * (this.scn.hot ? 0.6 : 1);
         // outdoor queues give up
         for (const b of this.rides) {
           if (DEFS[b.type].covered || DEFS[b.type].wet || !b.queue.length) continue;

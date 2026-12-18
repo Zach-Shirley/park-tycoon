@@ -4,8 +4,8 @@ An amusement park management sim for the browser. Lay paths, place rides, food s
 
 Play: https://zach-shirley.github.io/park-tycoon/
 
-- Eight scenarios with goals ("X guests and rating Y by the end of year Z") plus two sandbox maps (Meadow and Lakeland)
-- 14 rides, 5 stalls, facilities, path items and 8 kinds of scenery, all drawn in code
+- Nine scenarios with goals ("X guests and rating Y by the end of year Z") plus two sandbox maps (Meadow and Lakeland)
+- 16 rides, 5 stalls, facilities, path items and 8 kinds of scenery, all drawn in code
 - Guests pathfind on the path network, queue, ride, eat, litter, get sick and go home
 - Later parks start on a small plot: buy more land in 4×4 plots, each dearer than the last
 - Prices, upkeep and wages rise every year; rides lose their shine with age until you refurbish them
@@ -14,6 +14,7 @@ Play: https://zach-shirley.github.io/park-tycoon/
 - Custom Coaster: place a station, lay the track piece by piece (level, climbing and dropping turns, chain-lift climbs, drops, loops, tunnels), or let it finish the loop for you. Track 2+ high passes over paths and tunnels go under them. Drops, hills, loops and turns set its excitement and intensity
 - Coaster Canyon scenario (unlocks after Tight Budget): coaster fans flock to a great home-built coaster, and the goal needs one with excitement 7+
 - Rainy Valley scenario (unlocks after Riverside Fair): it rains about 40% of the time, so covered and water rides carry the park
+- Summer Splash scenario (unlocks after Rainy Valley): June-August heatwaves make guests thirsty and send them to water rides (Splash Pad, Water Slides, River Rapids, Log Flume)
 - Ride panels show what riders thought (loved it, fine, too intense, dull) and how many guests found a ride too intense to try
 - The park earns while you are away at half its usual net rate, for up to 8 hours (and at most one in-game year of profit)
 - 25 achievements; saves in localStorage (keys start with `park-tycoon:`)
@@ -24,6 +25,6 @@ No build step: open `index.html` through any static server.
 
 - `node tools/serve.js` serves the folder on http://127.0.0.1:5397
 - `node tools/sim-player.js all` runs a simulated player through every scenario and reports how long each goal takes
-- `node tools/shot.js`, `node tools/ui.js`, `node tools/coaster.js`, `node tools/feedback.js`, `node tools/hints.js`, `node tools/rapids.js`, `node tools/s8.js`, `node tools/litter.js` and `node tools/polish2.js` are headless browser smoke tests (Playwright, audio muted)
+- `node tools/shot.js`, `node tools/ui.js`, `node tools/coaster.js`, `node tools/feedback.js`, `node tools/hints.js`, `node tools/rapids.js`, `node tools/s8.js`, `node tools/litter.js`, `node tools/polish2.js` and `node tools/s9.js` are headless browser smoke tests (Playwright, audio muted)
 
 All rights reserved; source is public to read.

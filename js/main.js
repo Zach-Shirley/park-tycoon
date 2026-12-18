@@ -116,6 +116,7 @@
     const s = park.scn;
     showModal(`<h2>${esc(s.name)}</h2><p>${esc(s.blurb)}</p>
       ${s.sandbox ? '<p>No goals. Build whatever you like.</p>' : `<p><b>Goal:</b> ${s.goalGuests} guests in the park and a rating of ${s.goalRating}${coasterGoal(s)}, all at once, by <b>${park.deadlineText()}</b>.</p>`}
+      ${s.hot ? '<p>🥵 <b>Hot summers:</b> from June to August heatwaves make guests thirsty and send them to water rides (💦). The Splash Pad is ready to build.</p>' : ''}
       ${s.rainy ? '<p>🌧️ <b>Rainy here:</b> open-air rides empty in the rain. Covered rides (☂️) and water rides (💦) keep running, and River Rapids is ready to build.</p>' : ''}
       <p class="muted">Starting cash ${money(park.cash)}. Guests arrive at the gate at the bottom of the map.</p>
       <button class="bigplay" data-act="closeModal">Open the gates</button>`);
@@ -188,7 +189,7 @@
     cash.classList.toggle('neg', park.cash < 0);
     $('#stGuests').textContent = '👥 ' + fmt(park.guests.length);
     $('#stRating').textContent = '⭐ ' + Math.round(park.rating);
-    $('#stDate').textContent = `${meta.night !== false && R.darkness(park) > 0.2 ? '🌙 ' : '☀️ '}${park.weather.rain ? '🌧️ ' : ''}${park.monthName} ${park.day}, Year ${park.year}`;
+    $('#stDate').textContent = `${meta.night !== false && R.darkness(park) > 0.2 ? '🌙 ' : '☀️ '}${park.weather.rain ? '🌧️ ' : ''}${park.weather.hot ? '🥵 ' : ''}${park.monthName} ${park.day}, Year ${park.year}`;
     const s = park.scn, g = $('#goal');
     if (s.sandbox) { g.textContent = '🏖️ Sandbox'; g.className = ''; }
     else {
@@ -433,7 +434,7 @@
     for (const t of el.querySelectorAll('[data-thumb]')) t.appendChild(R.thumb(t.dataset.thumb, 44));
   }
   function mergeCounts(a, b) { const o = Object.assign({}, b); for (const k in a) o[k] = (o[k] || 0) + a[k]; return o; }
-  const THOUGHT_TEXT = { hungry: "I'm hungry", thirsty: "I'm thirsty", toilet: 'Need a restroom', tired: "I'm tired", wow: 'That was amazing!', happy: 'Having fun', sick: 'I feel sick', woozy: 'So dizzy', pricey: 'Too expensive', queue: 'Queue too long', broken: 'Ride broke down', litter: 'So much litter', angry: "I'm going home", bored: 'Nothing to do', pretty: 'What a pretty park', broke: 'Out of money', yum: 'Tasty!', relief: 'Phew', rested: 'Feeling better', crowded: 'Too crowded', rain: "It's raining", dry: 'Nice and dry', scared: 'Rides look too scary', intense: 'That was too intense!', dull: 'That was dull', lost: "I'm lost" };
+  const THOUGHT_TEXT = { hungry: "I'm hungry", thirsty: "I'm thirsty", toilet: 'Need a restroom', tired: "I'm tired", wow: 'That was amazing!', happy: 'Having fun', sick: 'I feel sick', woozy: 'So dizzy', pricey: 'Too expensive', queue: 'Queue too long', broken: 'Ride broke down', litter: 'So much litter', angry: "I'm going home", bored: 'Nothing to do', pretty: 'What a pretty park', broke: 'Out of money', yum: 'Tasty!', relief: 'Phew', rested: 'Feeling better', crowded: 'Too crowded', rain: "It's raining", dry: 'Nice and dry', hot: "It's so hot", cool: 'So refreshing!', scared: 'Rides look too scary', intense: 'That was too intense!', dull: 'That was dull', lost: "I'm lost" };
   function thoughtText(k) { return THOUGHT_TEXT[k] || k; }
 
   $('#panel').addEventListener('click', (e) => {
@@ -869,6 +870,7 @@
     s5: ['Wealthy guests notice looks. Flowers, trees and fountains near paths lift happiness and the rating.', 'Big goal, long deadline: research bigger rides early and buy land from <b>🏰 Park</b> as you need it.'],
     s6: ['The big one. Hire about one <b>Mechanic</b> for every five rides and keep cleaners ahead of the litter.', 'Grow in rings: buy land, extend paths, then fill them. Bigger rides from <b>🔬 Research</b> draw bigger crowds.'],
     s7: ['The <b>Custom Coaster</b> is ready. Build its station from <b>🎢 Rides</b>, then lay track: a tall lift hill, a big drop and a few hills make it exciting.', 'The better your best custom coaster, the more fans come. The goal needs one with excitement 7 or more.'],
+    s9: ['Heatwaves hit from June to August (🥵 by the date). Guests get thirsty fast and want <b>water rides (💦)</b>: Splash Pad, Water Slides, River Rapids, Log Flume.', 'Build extra <b>Drinks Carts</b> before summer, and Water Slides from <b>🔬 Research</b> when you can.'],
     s8: ['It rains a lot here. <b>Covered (☂️)</b> and <b>water (💦)</b> rides keep running in the rain; open-air rides empty out.', 'Build <b>Umbrella Stands</b> from <b>🍔 Food</b>. They sell only in the rain, and guests with an umbrella stay happier.'],
   };
   function updateCoach() {
@@ -908,6 +910,8 @@
         case 'month': A.play('month'); if (p.month % 8 === 0) toast(`🎉 Year ${p.year} begins.`, 'good'); savePark(); break;
         case 'win': A.play('win'); meta.done[p.scn.id] = true; saveMeta(); checkAch(); showWin(); break;
         case 'rain': toast(park.stalls.umbrella.length ? '🌧️ Rain! Outdoor rides empty out. Umbrella stands are busy.' : '🌧️ Rain! Outdoor rides empty out. Build an ☂️ Umbrella Stand (🍔 Food) to keep guests happy.', '', 3500); break;
+        case 'heat': toast('🥵 Heatwave! Guests get thirsty fast and flock to water rides (💦). Keep the drinks flowing.', '', 4000); break;
+        case 'cool': toast('🌤️ The heat has eased.', 'good', 1800); break;
         case 'sun': toast('☀️ The rain has stopped.', 'good', 1800); break;
         case 'fail': toast('⏰ Deadline passed. You can keep building, or restart from the menu.', '', 5000); break;
       }

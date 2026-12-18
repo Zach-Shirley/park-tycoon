@@ -142,7 +142,7 @@ function runBot(scnId, maxYears, skill, log) {
     const rideTypes = Object.keys(DEFS).filter(k => DEFS[k].cat === 'ride' && !DEFS[k].custom && p.unlocked.has(k));
     const have = {};
     for (const b of rides) have[b.type] = (have[b.type] || 0) + 1;
-    const dry = k => (p.scn.rainy && (DEFS[k].covered || DEFS[k].wet) ? 1.5 : 1); // a player who read the scenario favors rain-proof rides
+    const dry = k => ((p.scn.rainy && (DEFS[k].covered || DEFS[k].wet)) || (p.scn.hot && DEFS[k].wet) ? 1.5 : 1); // a player who read the scenario favors rain-proof rides
     rideTypes.sort((a, b) => (DEFS[b].exc * dry(b) / (1 + (have[b] || 0))) - (DEFS[a].exc * dry(a) / (1 + (have[a] || 0))));
     for (const t of rideTypes) {
       if (p.cash > p.costOf(t) + 800) { if (place(t)) break; }

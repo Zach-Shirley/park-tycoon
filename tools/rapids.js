@@ -10,7 +10,7 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
   const placed = await p.evaluate(() => {
     __pt.startPark('s1', true); document.querySelector('#modal').classList.add('hidden');
     const P = __pt.park; P.cash = 200000;
-    P.unlocked.add('rapids'); P.unlocked.add('swings');
+    P.unlocked.add('rapids'); P.unlocked.add('swings'); P.unlocked.add('splash'); P.unlocked.add('slides');
     const gx = P.gate % P.W, row = P.H - 9;
     for (let y = P.H - 2; y >= row; y--) P.placePath(gx, y);
     for (let x = 2; x < P.W - 2; x++) P.placePath(x, row);
@@ -26,7 +26,7 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
       }
       return null;
     };
-    return { rapids: put('rapids'), swings: put('swings'), cups: put('cups') };
+    return { rapids: put('rapids'), swings: put('swings'), cups: put('cups'), splash: put('splash'), slides: put('slides') };
   });
   // run with a crowd
   await p.evaluate(() => { const P = __pt.park; P.weather.until = P.t + 9999; for (let i = 0; i < 120; i++) P.spawnGuest(true); __pt.step(60); });
@@ -39,6 +39,9 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
   await p.waitForTimeout(500);
   await p.evaluate(() => { document.querySelectorAll('.toast').forEach(t => t.remove()); document.querySelector('#coach').style.display = 'none'; });
   await p.screenshot({ path: 'shots/rapids.png', clip: { x: 340, y: 180, width: 600, height: 420 } });
+  await p.evaluate((pl) => { const R = __pt.R; R.cam.z = 1.6; R.cam.x = pl.splash ? pl.splash[0] + 4 : R.cam.x; R.cam.y = pl.splash ? pl.splash[1] + 2 : R.cam.y; __pt.park.weather.hot = true; }, placed);
+  await p.waitForTimeout(600);
+  await p.screenshot({ path: 'shots/water.png' });
   await p.click('#toolbar [data-tool=rides]'); await p.waitForTimeout(300);
   const card = await p.evaluate(() => { const e = document.querySelector('.card-item[data-type=rapids]'); return e ? e.textContent : null; });
   await p.locator('.card-item[data-type=rapids]').scrollIntoViewIfNeeded();

@@ -19,7 +19,7 @@
     emojiCache.set(key, c);
     return c;
   }
-  const THOUGHT_EMOJI = { hungry: '🍔', thirsty: '🥤', toilet: '🚻', tired: '😴', wow: '🤩', happy: '😊', sick: '🤢', woozy: '😵', pricey: '💸', queue: '⏳', broken: '🔧', litter: '🗑️', angry: '😠', bored: '😐', pretty: '🌸', broke: '👛', yum: '😋', relief: '😌', rested: '🙂', crowded: '😣', rain: '☔', dry: '☂️', scared: '😨', intense: '😱', dull: '🥱', lost: '❓' };
+  const THOUGHT_EMOJI = { hot: '🥵', cool: '💦', hungry: '🍔', thirsty: '🥤', toilet: '🚻', tired: '😴', wow: '🤩', happy: '😊', sick: '🤢', woozy: '😵', pricey: '💸', queue: '⏳', broken: '🔧', litter: '🗑️', angry: '😠', bored: '😐', pretty: '🌸', broke: '👛', yum: '😋', relief: '😌', rested: '🙂', crowded: '😣', rain: '☔', dry: '☂️', scared: '😨', intense: '😱', dull: '🥱', lost: '❓' };
   const STALL_ICON = { burger: '🍔', cup: '🥤', cone: '🍦', pizza: '🍕', gift: '🎁', umbrella: '☂️', wc: '🚻', aid: '⛑️' };
 
   function hash(i) { i = (i ^ 61) ^ (i >>> 16); i = i + (i << 3); i = i ^ (i >>> 4); i = Math.imul(i, 0x27d4eb2d); i = i ^ (i >>> 15); return (i >>> 0) / 4294967296; }
@@ -460,6 +460,55 @@
           c.restore();
           if (k < b.riders.length && running) riderDot(c, px, py - 1, riderCol(b, k));
         }
+        break;
+      }
+      case 'splash': {
+        c.fillStyle = 'rgba(0,0,0,0.12)'; rr(c, x0 + 3, y0 + 5, w - 4, h - 4, 14); c.fill();
+        c.fillStyle = '#d9eef7'; rr(c, x0 + 1, y0 + 1, w - 2, h - 2, 14); c.fill();
+        c.fillStyle = '#8fd3f0'; rr(c, x0 + 7, y0 + 7, w - 14, h - 14, 10); c.fill();
+        c.strokeStyle = col; c.lineWidth = 2; rr(c, x0 + 3, y0 + 3, w - 6, h - 6, 12); c.stroke();
+        // spray jets in a ring and one in the middle; they pulse while running
+        const jets = [[0, 0]]; for (let k = 0; k < 6; k++) jets.push([Math.cos(k / 6 * TAU) * w * 0.28, Math.sin(k / 6 * TAU) * h * 0.26]);
+        jets.forEach(([jx, jy], k) => {
+          const px = cx + jx, py = cy + jy;
+          c.fillStyle = '#e8590c'; ell(c, px, py, 3, 2); c.fill();
+          const on = running ? 0.5 + 0.5 * Math.sin(now * 0.006 + k * 1.3) : 0.15;
+          const hgt = 6 + on * (k ? 12 : 20);
+          c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = k ? 2 : 3;
+          c.beginPath(); c.moveTo(px, py); c.quadraticCurveTo(px + 2, py - hgt, px + 4, py - hgt * 0.4); c.stroke();
+          c.beginPath(); c.moveTo(px, py); c.quadraticCurveTo(px - 2, py - hgt, px - 4, py - hgt * 0.4); c.stroke();
+          if (on > 0.6) { c.fillStyle = 'rgba(255,255,255,0.7)'; ell(c, px + (hash(k + Math.floor(now / 120)) - 0.5) * 8, py - hgt * 0.7, 1.5, 1.5); c.fill(); }
+        });
+        for (let k = 0; k < Math.min(14, b.riders.length); k++) {
+          const ang = k * 2.39 + (running ? now * 0.0012 * (k % 2 ? 1 : -1) : 0);
+          riderDot(c, cx + Math.cos(ang) * w * (0.14 + (k % 3) * 0.06), cy + 2 + Math.sin(ang) * h * (0.14 + (k % 3) * 0.05), riderCol(b, k));
+        }
+        break;
+      }
+      case 'slides': {
+        c.fillStyle = 'rgba(0,0,0,0.12)'; rr(c, x0 + 3, y0 + 5, w - 4, h - 4, 12); c.fill();
+        c.fillStyle = '#e9e2d0'; rr(c, x0 + 1, y0 + 1, w - 2, h - 2, 12); c.fill();
+        // splash pool at the bottom
+        c.fillStyle = '#4aa8e0'; rr(c, x0 + 6, y0 + h - 40, w - 12, 32, 10); c.fill();
+        c.fillStyle = 'rgba(255,255,255,0.35)'; for (let k = 0; k < 4; k++) { ell(c, x0 + 18 + k * 18, y0 + h - 24 + Math.sin(now * 0.004 + k) * 2, 6, 1.5); c.fill(); }
+        // tower top-left
+        const tx = x0 + 16, ty = y0 + 10;
+        c.fillStyle = '#9aa3ad'; c.fillRect(tx - 2, ty, 4, 44); c.fillRect(tx + 14, ty, 4, 44);
+        c.fillStyle = '#c9ced4'; c.fillRect(tx - 6, ty - 12, 30, 12);
+        c.fillStyle = col; c.fillRect(tx - 8, ty - 16, 34, 5);
+        // two tubes winding down to the pool
+        const tube = (cl, a1, a2) => { c.strokeStyle = shade(cl, -0.25); c.lineWidth = 9; c.beginPath(); c.moveTo(tx + 8, ty - 4); c.bezierCurveTo(x0 + w + a1, y0 + 20, x0 - 10 + a2, y0 + h * 0.55, x0 + w * 0.5, y0 + h - 30); c.stroke(); c.strokeStyle = cl; c.lineWidth = 6; c.stroke(); };
+        tube('#ffd43b', 10, 0); tube(col, -18, 26);
+        // a rider sliding down each tube, splashes at the bottom
+        if (running) for (let k = 0; k < 2; k++) {
+          const u = ((prog * 3 + k * 0.5) % 1);
+          const a1 = k ? -18 : 10, a2 = k ? 26 : 0;
+          const p0 = [tx + 8, ty - 4], p1 = [x0 + w + a1, y0 + 20], p2 = [x0 - 10 + a2, y0 + h * 0.55], p3 = [x0 + w * 0.5, y0 + h - 30];
+          const m = 1 - u, bx = m * m * m * p0[0] + 3 * m * m * u * p1[0] + 3 * m * u * u * p2[0] + u * u * u * p3[0], by = m * m * m * p0[1] + 3 * m * m * u * p1[1] + 3 * m * u * u * p2[1] + u * u * u * p3[1];
+          if (k < b.riders.length) riderDot(c, bx, by, riderCol(b, k));
+          if (u > 0.9) { c.fillStyle = 'rgba(255,255,255,0.85)'; for (let q = 0; q < 4; q++) { ell(c, p3[0] - 8 + hash(q + k * 9 + Math.floor(now / 80)) * 16, p3[1] - 2 - hash(q * 5 + Math.floor(now / 80)) * 8, 2, 2); c.fill(); } }
+        }
+        for (let k = 2; k < Math.min(8, b.riders.length); k++) riderDot(c, x0 + 14 + (k - 2) * 8, y0 + h - 20 + (k % 2) * 4, riderCol(b, k));
         break;
       }
       case 'rapids': {
