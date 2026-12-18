@@ -383,7 +383,7 @@
       h += `<h3>🔬 Research shop</h3><p class="muted">Buy new rides, stalls, scenery and park services. Everything bought stays unlocked in this park.</p><div class="rlist">`;
       for (const r of p.researchList()) {
         const icon = DEFS[r.key] ? '' : `<span style="font-size:26px;text-align:center">${r.cat === 'staff' ? '🐻' : '⚙️'}</span>`;
-        h += `<div class="ritem ${r.owned ? 'owned' : ''}">${DEFS[r.key] ? `<span data-thumb="${r.key}"></span>` : icon}<span><span class="nm">${esc(r.name)}</span><div class="ds">${esc(r.desc)}${DEFS[r.key] && DEFS[r.key].custom ? ` Station ${money(p.costOf(r.key))}, then track by the piece.` : DEFS[r.key] && DEFS[r.key].cat === 'ride' ? ` Thrill ${DEFS[r.key].exc}, build ${money(p.costOf(r.key))}.` : ''}</div></span>
+        h += `<div class="ritem ${r.owned ? 'owned' : ''}">${DEFS[r.key] ? `<span data-thumb="${r.key}"></span>` : icon}<span><span class="nm">${esc(r.name)}</span><div class="ds">${esc(r.desc)}${DEFS[r.key] && DEFS[r.key].custom ? ` Station ${money(p.costOf(r.key))}, then track by the piece.` : DEFS[r.key] && DEFS[r.key].cat === 'ride' ? ` Thrill ${DEFS[r.key].exc}, build ${money(p.costOf(r.key))}.${DEFS[r.key].wet ? ' 💦 Runs in the rain.' : DEFS[r.key].covered ? ' ☂️ Covered.' : ''}` : ''}</div></span>
           ${r.owned ? '<b class="pos">✓</b>' : `<button class="btn ${p.cash >= r.cost ? 'pri' : ''}" data-act="buy" data-k="${r.key}">${money(r.cost)}</button>`}</div>`;
       }
       h += '</div>';
@@ -800,11 +800,15 @@
   }
 
   // ---------- one-time hints ----------
-  let hintT = 0;
+  let hintT = 0, litterWarnT = -1e9, litterHigh = 0;
   function hints() {
     if (!park || paused || !$('#modal').classList.contains('hidden')) return;
     hintT += 0.25;
     if (!meta.panTip && hintT > 5) { meta.panTip = true; saveMeta(); toast('👆 Drag the map to look around. Pinch or scroll to zoom.', '', 6000); }
+    // litter: warn when it is clearly piling up (checked every 0.25 s real time, needs 3 s in a row)
+    const lit = park.litterCount, lim = Math.max(15, park.guests.length * 0.1);
+    litterHigh = lit > lim ? litterHigh + 1 : 0;
+    if (litterHigh >= 12 && park.t - litterWarnT > MONTH_SECONDS * 2) { litterWarnT = park.t; toast(`🗑️ Litter is piling up (${lit} pieces) and dragging the rating down. Hire more 👷 Cleaners and put Litter Bins on busy paths.`, '', 6000); }
     if (!meta.dipTip && !park.scn.sandbox && park.t < MONTH_SECONDS * 2 && park.rating < 470 && park.guests.length >= 5) { meta.dipTip = true; saveMeta(); toast('⭐ The rating dips at first: a new park has few rides. More rides, happy guests and clean paths raise it. Tap ⭐ for details.', '', 7000); }
   }
   function ratingInfo() {

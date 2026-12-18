@@ -24,6 +24,6 @@ No build step: open `index.html` through any static server.
 
 - `node tools/serve.js` serves the folder on http://127.0.0.1:5397
 - `node tools/sim-player.js all` runs a simulated player through every scenario and reports how long each goal takes
-- `node tools/shot.js`, `node tools/ui.js`, `node tools/coaster.js`, `node tools/feedback.js`, `node tools/hints.js`, `node tools/rapids.js` and `node tools/s8.js` are headless browser smoke tests (Playwright, audio muted)
+- `node tools/shot.js`, `node tools/ui.js`, `node tools/coaster.js`, `node tools/feedback.js`, `node tools/hints.js`, `node tools/rapids.js`, `node tools/s8.js` and `node tools/litter.js` are headless browser smoke tests (Playwright, audio muted)
 
 All rights reserved; source is public to read.
