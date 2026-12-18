@@ -18,6 +18,7 @@
   function store(key, v) { try { localStorage.setItem(PFX + key, JSON.stringify(v)); return true; } catch (e) { return false; } }
   const meta = Object.assign({ v: 1, last: null, done: {}, ach: {}, muted: false, visitors: 0, tut: false, speed: 1 }, load('meta', {}));
   function saveMeta() { store('meta', meta); }
+  function clearToasts(key) { for (const t of [...document.querySelectorAll('#toasts .toast')]) if (t.dataset.key === key) t.remove(); }
   A.setMuted(!!meta.muted);
 
   // ---------- state ----------
@@ -47,9 +48,12 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // ---------- toasts ----------
-  function toast(msg, cls, ms) {
+  function toast(msg, cls, ms, key) {
+    if (key) clearToasts(key);
+    for (const t of [...$('#toasts').children]) if (t.innerHTML === msg) t.remove();
     const el = document.createElement('div');
     el.className = 'toast ' + (cls || '');
+    if (key) el.dataset.key = key;
     el.innerHTML = msg;
     $('#toasts').appendChild(el);
     while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
@@ -176,7 +180,8 @@
     else if (act === 'pick') showScnMenu(id);
     else if (act === 'cont') startPark(id);
     else if (act === 'restart') { if (confirm('Restart this scenario? Your progress in it will be lost.')) { localStorage.removeItem(PFX + 'save:' + id); startPark(id, true); } }
-    else if (act === 'title') showTitle();
+    else if (act === 'retry') { localStorage.removeItem(PFX + 'save:' + id); startPark(id, true); }
+    else if (act === 'title') { savePark(); showTitle(); }
     else if (act === 'achievements') showAchievements();
     else if (act === 'lockedScn') toast('Finish the previous scenario to unlock this one.');
   });
@@ -585,7 +590,9 @@
       ghost = { tiles }; return;
     }
     const d = DEFS[tool.type];
-    const x = Math.floor(wx - d.w / 2 + 0.5), y = Math.floor(wy - d.h / 2 + 0.5);
+    let x = Math.floor(wx - d.w / 2 + 0.5), y = Math.floor(wy - d.h / 2 + 0.5);
+    // near the map edge (often just above the banner), keep the footprint on the map instead of hanging off it
+    if (d.w > 1 || d.h > 1) { if (park.inB(Math.floor(wx), Math.floor(wy))) { x = Math.max(0, Math.min(park.W - d.w, x)); y = Math.max(0, Math.min(park.H - 1 - d.h, y)); } }
     const ok = park.canBuild(tool.type, x, y) === 'ok';
     const tiles = [];
     const free = (xx, yy) => { if (!park.inB(xx, yy) || yy === park.H - 1) return false; const i = park.idx(xx, yy); return d.cat === 'pathitem' ? !!park.path[i] : !park.terrain[i] && !park.path[i] && park.occ[i] < 0 && park.over[i] < 0 && !!park.owned[i]; };
@@ -652,9 +659,10 @@
         }
       }
     }
-    if (r === 'cash' && performance.now() - paintErr > 1200) { paintErr = performance.now(); A.play('error'); toast('Not enough cash. Borrow in 🏰 Park → Finances, or earn more first.'); }
-    else if (r === 'blocked' && !painting) { A.play('error'); toast("Can't build there."); }
-    else if (r === 'blocked' && tool.kind === 'build' && DEFS[tool.type].cat === 'pathitem' && p.inB(x, y) && !p.path[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); A.play('error'); toast(`${DEFS[tool.type].name}s go on a path tile: tap the path itself.`); }
+    if (r === 'ok') clearToasts('place');
+    if (r === 'cash' && performance.now() - paintErr > 1200) { paintErr = performance.now(); A.play('error'); toast('Not enough cash. Borrow in 🏰 Park → Finances, or earn more first.', '', 2600, 'place'); }
+    else if (r === 'blocked' && !painting) { A.play('error'); toast("Can't build there.", '', 2600, 'place'); }
+    else if (r === 'blocked' && tool.kind === 'build' && DEFS[tool.type].cat === 'pathitem' && p.inB(x, y) && !p.path[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); A.play('error'); toast(`${DEFS[tool.type].name}s go on a path tile: tap the path itself.`, '', 2600, 'place'); }
     else if (r === 'blocked' && p.inB(x, y) && !p.owned[p.idx(x, y)] && performance.now() - paintErr > 1500) { paintErr = performance.now(); toast("You don't own that land yet. Buy it in 🏰 Park → Buy land."); }
   }
   let camHome = null, camGoal = null;
@@ -751,12 +759,12 @@
       updateGhost(e.clientX, e.clientY);
       if (ghost) {
         const r = park.canBuild(tool.type, ghost.x, ghost.y);
-        if (r === 'ok') applyTool(ghost.x, ghost.y, false);
-        else if (r === 'cash') { A.play('error'); toast('Not enough cash.'); }
+        if (r === 'ok') { clearToasts('place'); applyTool(ghost.x, ghost.y, false); }
+        else if (r === 'cash') { A.play('error'); toast('Not enough cash.', '', 2600, 'place'); }
         else {
           A.play('error');
           const dd = DEFS[tool.type];
-          toast(ghost.tiles.some(t => park.inB(t.x, t.y) && !park.owned[park.idx(t.x, t.y)]) ? "You don't own that land yet. Buy it in 🏰 Park → Buy land." : `Doesn't fit: ${dd.name} needs ${dd.w}×${dd.h} clear grass (red squares are blocked). Press and drag to slide it into place.`, '', 3500);
+          toast(ghost.tiles.some(t => park.inB(t.x, t.y) && !park.owned[park.idx(t.x, t.y)]) ? "You don't own that land yet. Buy it in 🏰 Park → Buy land." : `Doesn't fit: ${dd.name} needs ${dd.w}×${dd.h} clear grass (red squares are blocked). Press and drag to slide it into place.`, '', 3500, 'place');
           if (e.pointerType !== 'mouse') { const gk = ghost; setTimeout(() => { if (ghost === gk) ghost = null; }, 1600); }
         }
       }
@@ -831,7 +839,7 @@
   }
 
   // ---------- one-time hints ----------
-  let hintT = 0, litterWarnT = -1e9, litterHigh = 0;
+  let hintT = 0, litterWarnT = -1e9, litterHigh = 0, queueWarnT = -1e9;
   function hints() {
     if (!park || paused || !$('#modal').classList.contains('hidden')) return;
     hintT += 0.25;
@@ -840,6 +848,12 @@
     const lit = park.litterCount, lim = Math.max(10, park.guests.length * 0.06);
     litterHigh = lit > lim ? litterHigh + 1 : 0;
     if (litterHigh >= 8 && park.t - litterWarnT > MONTH_SECONDS * 2) { litterWarnT = park.t; toast(`🗑️ Litter is piling up (${lit} pieces) and dragging the rating down. Hire more 👷 Cleaners and put Litter Bins on busy paths.`, '', 6000); }
+    const qn = (park.thoughts.queue || 0);
+    if (qn > Math.max(12, park.guests.length * 0.2) && park.t - queueWarnT > MONTH_SECONDS * 2) {
+      let worst = null, wq = 0;
+      for (const b of park.rides) { const q = b.queue.length / (park.rdef(b).cap || 10); if (q > wq) { wq = q; worst = b; } }
+      if (worst && worst.queue.length >= 8) { queueWarnT = park.t; toast(`⏳ Long queues: ${worst.queue.length} waiting at the ${esc(DEFS[worst.type].name)}. Build a second one nearby so guests spread out, or tap it and raise the ticket price.`, '', 6500); }
+    }
     if (!meta.dipTip && !park.scn.sandbox && park.t < MONTH_SECONDS * 2 && park.rating < 470 && park.guests.length >= 5) { meta.dipTip = true; saveMeta(); toast('⭐ The rating dips at first: a new park has few rides. More rides, happy guests and clean paths raise it. Tap ⭐ for details.', '', 7000); }
   }
   function ratingInfo() {
@@ -913,7 +927,7 @@
         case 'heat': toast('🥵 Heatwave! Guests get thirsty fast and flock to water rides (💦). Keep the drinks flowing.', '', 4000); break;
         case 'cool': toast('🌤️ The heat has eased.', 'good', 1800); break;
         case 'sun': toast('☀️ The rain has stopped.', 'good', 1800); break;
-        case 'fail': toast('⏰ Deadline passed. You can keep building, or restart from the menu.', '', 5000); break;
+        case 'fail': A.play('error'); showFail(); break;
       }
     }
     p.events.length = 0;
@@ -926,13 +940,28 @@
     showModal(`<h1>Goal complete!</h1><p><b>${esc(park.scn.name)}</b> hit ${park.guests.length} guests and a ${Math.round(park.rating)} rating in ${park.monthName} of Year ${park.year}.</p>
       ${opened.length ? `<p>Unlocked: <b>${opened.map(s => esc(s.name)).join('</b> and <b>')}</b>.</p>` : ''}
       <button class="bigplay" data-act="closeModal">Keep building here</button>
-      ${next ? `<button class="btn pri" data-act="pick" data-id="${next.id}">Play ${esc(next.name)} →</button>` : ''}`);
+      ${next ? `<button class="btn pri" data-act="pick" data-id="${next.id}">Play ${esc(next.name)} →</button>` : ''}
+      <button class="btn" data-act="retry" data-id="${id}">Play this one again from scratch</button>`);
+  }
+  function showFail() {
+    const p = park, s = p.scn;
+    const miss = [];
+    if (p.guests.length < s.goalGuests) miss.push(`${s.goalGuests - p.guests.length} more guests (${p.guests.length} of ${s.goalGuests})`);
+    if (p.rating < s.goalRating) miss.push(`a rating ${Math.ceil(s.goalRating - p.rating)} higher (${Math.round(p.rating)} of ${s.goalRating})`);
+    if (s.goalCoaster && p.bestCustomExc() < s.goalCoaster) miss.push(`a custom coaster with excitement ${s.goalCoaster}+ (best ${p.bestCustomExc().toFixed(1)})`);
+    const th = Object.entries(mergeCounts(p.thoughts, p.lastThoughts)).filter(([k]) => ['hungry', 'thirsty', 'toilet', 'litter', 'queue', 'pricey', 'crowded', 'bored', 'broken', 'rain', 'hot', 'lost', 'tired'].includes(k)).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    showModal(`<h1>⏰ Time's up</h1><p><b>${esc(s.name)}</b> reached the end of Oct, Year ${s.years} without hitting the goal.</p>
+      ${miss.length ? `<p>You needed ${miss.join(' and ')}.</p>` : ''}
+      ${th.length ? `<p class="muted">Guests' biggest complaints: ${th.map(([k, n]) => (THOUGHT_EMOJI[k] || '') + ' ' + thoughtText(k) + ' ×' + n).join(', ')}.</p>` : ''}
+      <button class="bigplay" data-act="retry" data-id="${s.id}">Try again from scratch</button>
+      <button class="btn" data-act="closeModal">Keep building here (the goal no longer counts)</button>
+      <button class="btn" data-act="title">Scenarios</button>`);
   }
 
   // ---------- main loop ----------
   let lastT = performance.now();
   let fpsAcc = 0, fpsN = 0;
-  window.__pt = { get park() { return park; }, R, startPark, meta, get fps() { return fpsN ? 1000 / (fpsAcc / fpsN) : 0; }, step: (s) => { for (let k = 0; k < s * 20; k++) park.tick(0.05); park.events.length = 0; } };
+  window.__pt = { get park() { return park; }, get ghost() { return ghost; }, get tool() { return tool; }, R, startPark, meta, get fps() { return fpsN ? 1000 / (fpsAcc / fpsN) : 0; }, step: (s) => { for (let k = 0; k < s * 20; k++) park.tick(0.05); park.events.length = 0; } };
   function frame(now) {
     requestAnimationFrame(frame);
     let dt = (now - lastT) / 1000; lastT = now;
