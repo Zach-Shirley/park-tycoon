@@ -138,7 +138,7 @@
       const st = meta.done[s.id] ? '<span class="st pos">✓ Done</span>' : (has ? '<span class="st">In progress</span>' : (un ? '<span class="st">New</span>' : '<span class="st">🔒</span>'));
       return `<div class="scn ${un ? '' : 'locked'}" data-act="${un ? 'pick' : 'lockedScn'}" data-id="${s.id}">
         <div class="t">${esc(s.name)}</div>${st}
-        <div class="d">${s.sandbox ? 'No goals, $1M' : `${s.goalGuests} guests · rating ${s.goalRating}${s.goalCoaster ? ' · 🎢 ' + s.goalCoaster + '+' : ''} · ${s.years} yr`} — ${esc(s.blurb)}</div>
+        <div class="d">${s.sandbox ? 'No goals, $1M' : `${s.goalGuests} guests · rating ${s.goalRating}${s.goalCoaster ? ' · 🎢 ' + s.goalCoaster + '+' : ''} · ${s.years * 8} months`} — ${esc(s.blurb)}</div>
       </div>`;
     }).join('');
     const got = Object.keys(meta.ach).length;
@@ -537,13 +537,28 @@
   function researchName(k) { const r = park.researchList().find(x => x.key === k); return r ? r.name : k; }
 
   // ---------- camera & input ----------
+  // screen space hidden by the HUD, menus, banner and panel, so the map can scroll out from under them
+  let cover = { t: 0, b: 0, r: 0 };
+  function measureCover() {
+    const vis = (sel) => { const el = $(sel); return el && !el.classList.contains('hidden') ? el.getBoundingClientRect() : null; };
+    const sub = vis('#subhud'), hud = vis('#hud');
+    const t = Math.max(hud ? hud.bottom : 0, sub ? sub.bottom : 0);
+    let bot = R.vh, r = 0;
+    for (const sel of ['#toolbar', '#drawer', '#toolchip']) { const rc = vis(sel); if (rc) bot = Math.min(bot, rc.top); }
+    const pn = vis('#panel');
+    if (pn) { if (window.innerWidth < 640) bot = Math.min(bot, pn.top); else r = R.vw - pn.left; }
+    cover = { t: Math.max(0, t), b: Math.max(0, R.vh - bot), r: Math.max(0, r) };
+  }
   function clampCam() {
     if (!park) return;
-    const z = R.cam.z;
-    const hw = R.vw / (z * 32) / 2, hh = R.vh / (z * 32) / 2;
-    const m = 3;
-    R.cam.x = hw * 2 > park.W + m * 2 ? park.W / 2 : Math.max(hw - m, Math.min(park.W + m - hw, R.cam.x));
-    R.cam.y = hh * 2 > park.H + m * 2 ? park.H / 2 : Math.max(hh - m, Math.min(park.H + m + 2 - hh, R.cam.y));
+    const z = R.cam.z, k = z * 32;
+    const hw = R.vw / k / 2, hh = R.vh / k / 2;
+    const m = 2;
+    const ct = cover.t / k, cb = cover.b / k, cr = cover.r / k;
+    const minX = hw - m, maxX = park.W + m - hw + cr;
+    const minY = hh - m - ct, maxY = park.H + m - hh + cb;
+    R.cam.x = minX > maxX ? (minX + maxX) / 2 : Math.max(minX, Math.min(maxX, R.cam.x));
+    R.cam.y = minY > maxY ? (minY + maxY) / 2 : Math.max(minY, Math.min(maxY, R.cam.y));
   }
   function zoomAt(sx, sy, f) {
     const [wx, wy] = R.screenToWorld(sx, sy);
@@ -682,6 +697,7 @@
       gesture.moved += Math.abs(dx) + Math.abs(dy);
       R.cam.x -= dx / (R.cam.z * 32); R.cam.y -= dy / (R.cam.z * 32); clampCam();
       if (gesture.moved > 6) follow = false;
+      if (gesture.moved > 60 && !meta.panTip) { meta.panTip = true; saveMeta(); }
       if (e.pointerType === 'mouse') updateGhost(e.clientX, e.clientY);
     } else if (gesture.mode === 'paint') { paintAt(e.clientX, e.clientY); updateGhost(e.clientX, e.clientY); }
     else if (gesture.mode === 'place') { gesture.moved += Math.abs(dx) + Math.abs(dy); updateGhost(e.clientX, e.clientY); }
@@ -741,7 +757,7 @@
     keys.add(e.key.toLowerCase());
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  window.addEventListener('resize', () => { R.resize(); clampCam(); });
+  window.addEventListener('resize', () => { R.resize(); measureCover(); clampCam(); });
 
   // ---------- achievements ----------
   function unlockAch(id) {
@@ -780,6 +796,26 @@
     const dr = park.stats.repairs - repairsSeen; if (dr > 0) { meta.repairs = (meta.repairs || 0) + dr; }
     visitorsSeen = park.stats.visitors; repairsSeen = park.stats.repairs;
   }
+
+  // ---------- one-time hints ----------
+  let hintT = 0;
+  function hints() {
+    if (!park || paused || !$('#modal').classList.contains('hidden')) return;
+    hintT += 0.25;
+    if (!meta.panTip && hintT > 5) { meta.panTip = true; saveMeta(); toast('👆 Drag the map to look around. Pinch or scroll to zoom.', '', 6000); }
+    if (!meta.dipTip && !park.scn.sandbox && park.t < MONTH_SECONDS * 2 && park.rating < 470 && park.guests.length >= 5) { meta.dipTip = true; saveMeta(); toast('⭐ The rating dips at first: a new park has few rides. More rides, happy guests and clean paths raise it. Tap ⭐ for details.', '', 7000); }
+  }
+  function ratingInfo() {
+    const r = park.ratingParts();
+    const target = Math.round(Math.max(0, Math.min(999, r.happy + r.rides + r.thrill + r.litter + r.broken)));
+    const line = (l, v) => `<div class="row"><span>${l}</span><b class="${v < 0 ? 'neg' : ''}">${v > 0 ? '+' : ''}${Math.round(v)}</b></div>`;
+    showModal(`<h2>⭐ Park rating ${Math.round(park.rating)}</h2>
+      <p class="muted">The rating drifts toward <b>${target}</b>, a little each second.${target > park.rating + 5 ? ' It is rising.' : target < park.rating - 5 ? ' It is falling.' : ' It is steady.'}</p>
+      ${line('Guest happiness (avg ' + Math.round(park.avgHappy) + ')', r.happy)}${line('Rides open (' + r.nRides + ', counts up to 12)', r.rides)}${line('Ride thrills', r.thrill)}${line('Litter (' + park.litterCount + ')', r.litter)}${r.nBroken ? line('Broken rides (' + r.nBroken + ')', r.broken) : ''}
+      <p class="muted">A new park starts at 500 and usually dips at first, because it has only a few rides. More rides, happy guests and clean paths raise it. A higher rating brings more visitors.</p>
+      <button class="bigplay" data-act="closeModal">Back to the park</button>`);
+  }
+  $('#stRating').addEventListener('click', () => { if (park) { A.unlock(); A.play('click'); ratingInfo(); } });
 
   // ---------- coach (first minutes) ----------
   const COACH = [
@@ -855,7 +891,7 @@
     if (follow && selectedGuest && !selectedGuest.gone) { R.cam.x += (selectedGuest.x - R.cam.x) * 0.1; R.cam.y += (selectedGuest.y - R.cam.y) * 0.1; }
     clampCam();
     R.draw(park, now, { ghost, selected, selectedGuest, night: meta.night !== false });
-    if (now - lastHud > 250) { lastHud = now; updateHud(); updateCoach(); }
+    if (now - lastHud > 250) { lastHud = now; updateHud(); updateCoach(); measureCover(); hints(); }
     if (panel && now - lastPanel > 500 && !document.querySelector('#panel:hover')) { lastPanel = now; renderPanel(); }
     if (now - lastAch > 1000) { lastAch = now; syncCounters(); checkAch(); }
     if (now - lastSave > 15000) savePark();

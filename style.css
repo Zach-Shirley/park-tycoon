@@ -61,7 +61,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 #panel .tag.bad { background: #a8303f; }
 #panel .tag.warn { background: #a8762a; }
 #panel .muted { opacity: 0.7; font-size: 12px; }
-#panel .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+#panel .row, #modalCard .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
 #panel .stepper { display: flex; align-items: center; gap: 6px; }
 #panel .stepper button { width: 32px; height: 30px; border-radius: 9px; background: rgba(255,255,255,0.1); font-size: 17px; font-weight: 700; }
 #panel .stepper b { min-width: 48px; text-align: center; font-size: 16px; color: #ffd66b; }
@@ -126,7 +126,8 @@ table.fin tr.tot td { font-weight: 800; border-top: 1px solid rgba(255,255,255,0
 .scn .d { font-size: 12px; opacity: 0.75; grid-column: 1 / 2; }
 .scn.locked { opacity: 0.45; }
 .scn .st { font-size: 12px; font-weight: 700; }
-#paused { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); font-size: 30px; font-weight: 900; letter-spacing: 6px; color: rgba(255,255,255,0.85); text-shadow: 0 3px 12px rgba(0,0,0,0.6); pointer-events: none; z-index: 3; }
+#paused { background: #e0475f; color: #fff; border-radius: 10px; padding: 5px 10px; font-size: 12px; font-weight: 800; letter-spacing: 1px; }
+#stRating { cursor: pointer; }
 
 @media (max-width: 640px) {
   #panel .trkbar .tabb { display: inline-block; }

@@ -1144,15 +1144,18 @@
       this.targetGuests = target;
       return target;
     }
-    computeRating() {
+    ratingParts() {
       const n = this.guests.length;
       let sum = 0;
       for (const g of this.guests) sum += g.happy;
       this.avgHappy = n ? sum / n : 60;
       let rides = 0, exc = 0, broken = 0;
       for (const b of this.rides) { if (b.broken) broken++; if (b.open && b.connected) { rides++; exc += this.effExc(b); } }
-      const litterPen = Math.min(250, this.litterCount * (n > 0 ? 2.5 : 0.5));
-      const t = 120 + this.avgHappy * 5.5 + Math.min(rides, 12) * 12 + Math.min(exc, 80) * 1.2 - litterPen - broken * 35;
+      return { happy: 120 + this.avgHappy * 5.5, rides: Math.min(rides, 12) * 12, thrill: Math.min(exc, 80) * 1.2, litter: -Math.min(250, this.litterCount * (n > 0 ? 2.5 : 0.5)), broken: -broken * 35, nRides: rides, nBroken: broken };
+    }
+    computeRating() {
+      const r = this.ratingParts();
+      const t = r.happy + r.rides + r.thrill + r.litter + r.broken;
       return Math.max(0, Math.min(999, t));
     }
 
