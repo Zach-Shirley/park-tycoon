@@ -217,7 +217,7 @@
     $('#paused').textContent = paused ? '⏸ Paused' : '⏳ Clock starts with your first ride';
     { const sb = $('#subhud').getBoundingClientRect().bottom; $('#coach').style.top = Math.round(sb + 8) + 'px'; }
   }
-  $('#btnPause').onclick = () => { A.unlock(); if (holdClock) { holdClock = false; paused = false; A.play('click'); updateHud(); return; } paused = !paused; A.play('click'); updateHud(); };
+  $('#btnPause').onclick = () => { A.unlock(); if (holdClock) { holdClock = false; paused = false; A.play('click'); updateHud(); return; } paused = !paused; A.play('click'); updateHud(); toast(paused ? '⏸ Paused. Tap ▶ to carry on.' : '▶ Running again.', '', 1400, 'pause'); };
   $('#btnSpeed').onclick = () => { A.unlock(); speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; paused = false; meta.speed = speed; saveMeta(); A.play('click'); updateHud(); };
   $('#btnMute').onclick = () => { meta.muted = !meta.muted; A.setMuted(meta.muted); saveMeta(); A.unlock(); A.play('click'); updateHud(); };
   $('#btnMenu').onclick = () => { A.unlock(); A.play('click'); savePark(); showTitle(); };
@@ -708,8 +708,13 @@
           p.rebuildNetwork();
           const b = p.buildings.get(p.occ[p.idx(bx, by)]);
           if (b && b.tt) { panelOpenT = performance.now(); setTool(null); openPanel('building', b); selected = b; toast('Station built. Now lay the track, piece by piece, and bring it back to the station.', 'good', 4000); }
-          else if (b && !b.connected) toast('Built! Now connect its front to a path so guests can get in.');
-          else toast(`${d.name} open for business!`, 'good', 1500);
+          else {
+            // one ride or stall per pick, so a stray tap can't buy a second one
+            const again = d.cat === 'ride' ? '🎢 Rides' : (CATS.food().includes(tool.type) ? '🍔 Food' : '🚻 Facilities');
+            setTool(null);
+            if (b && !b.connected) toast('Built! Now connect its front to a path so guests can get in.');
+            else toast(`${d.name} open for business! Pick it again in ${again} to build another.`, 'good', 2600);
+          }
         }
       }
     }

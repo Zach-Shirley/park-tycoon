@@ -23,6 +23,7 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
   let x = 3;
   for (const [fx, fy] of [[0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9], [0.5, 0.5]]) {
     const [sx, sy] = await p.evaluate(([x, y]) => __pt.R.worldToScreen(x, y), [x + fx, row.y - 1 + fy]);
+    if (!(await p.evaluate(() => __pt.tool))) { await p.click('#toolbar [data-tool=food]'); await p.waitForTimeout(200); await p.click('.card-item[data-type=burger]'); await p.waitForTimeout(200); }
     await p.mouse.move(sx, sy); await p.mouse.click(sx, sy); await p.waitForTimeout(150);
     const r = await p.evaluate(([x, y]) => { const P = __pt.park; P.rebuildNetwork(); const bb = [...P.buildings.values()].filter(q => q.type === 'burger').pop(); return bb ? { x: bb.x, y: bb.y, connected: bb.connected } : null; }, [x, row.y]);
     res.push(r); x += 3;
