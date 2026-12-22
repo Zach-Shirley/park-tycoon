@@ -251,6 +251,30 @@
     }
     d.classList.remove('hidden');
     markToolbar();
+    requestAnimationFrame(revealPath);
+  }
+  // The build drawer covers the bottom of the screen (a third of a phone). If no path is left in view
+  // above it, ease the camera so the nearest path sits in the open band, where the player will build.
+  function revealPath() {
+    if (!park || !drawerCat) return;
+    measureCover();
+    const top = cover.t, bot = R.vh - cover.b, band = bot - top;
+    if (band < 80) return;
+    const cx = R.vw / 2 - cover.r / 2, cy = top + band / 2;
+    let best = null, bd = Infinity, inView = false;
+    const P = park;
+    for (let i = 0; i < P.path.length; i++) {
+      if (!P.path[i]) continue;
+      const [sx, sy] = R.worldToScreen((i % P.W) + 0.5, ((i / P.W) | 0) + 0.5);
+      if (sx > 20 && sx < R.vw - cover.r - 20 && sy > top + 24 && sy < bot - 24) { inView = true; break; }
+      const dd = Math.hypot(sx - cx, sy - cy);
+      if (dd < bd) { bd = dd; best = [sx, sy]; }
+    }
+    if (inView || !best) return;
+    const k = R.cam.z * 32, save = { x: R.cam.x, y: R.cam.y };
+    R.cam.x += (best[0] - cx) / k; R.cam.y += (best[1] - (bot - band * 0.3)) / k;
+    clampCam();
+    camGoal = { x: R.cam.x, y: R.cam.y }; R.cam.x = save.x; R.cam.y = save.y;
   }
   function closeDrawer() { drawerCat = null; $('#drawer').classList.add('hidden'); markToolbar(); }
   $('#drawer').addEventListener('click', (e) => {
@@ -934,9 +958,10 @@
   const COACH = [
     { txt: 'Tap <b>🎢 Rides</b>, pick the <b>Carousel</b>, then tap the grass beside the path. Its entrance (▼) must touch the path.', done: p => p.rides.some(b => b.connected) },
     { txt: 'Guests get hungry and thirsty. From <b>🍔 Food</b>, build a <b>Burger Grill</b> and a <b>Drinks Cart</b> next to a path.', done: p => p.stalls.food.length >= 1 && p.stalls.drink.length >= 1 },
-    { txt: 'Everyone needs a restroom! Build <b>Restrooms</b> from <b>🚻 Facilities</b>. Bins and benches live there too.', done: p => p.stalls.toilet.length >= 1 },
+    { txt: 'Everyone needs a restroom! Build <b>Restrooms</b> from <b>🚻 Facilities</b>.', done: p => p.stalls.toilet.length >= 1 },
+    { txt: 'Litter drags the rating down fast. In <b>🚻 Facilities</b> pick the <b>Litter Bin</b>, then drag along a path to drop a few.', done: p => { let n = 0; for (let i = 0; i < p.item.length; i++) if (p.item[i] === 2) n++; return n >= 3; } },
     { txt: 'Open <b>👷 Staff</b> and hire a <b>Cleaner</b> and a <b>Mechanic</b>. Litter and breakdowns pile up fast.', done: p => p.staff.length >= 2 },
-    { txt: 'Now grow: tap <b>🛤️ Path</b> and drag to lay new paths, then add more rides. Tap any guest to see what they need.', done: p => p.rides.length >= 3 },
+    { txt: 'Now grow: tap <b>🛤️ Path</b> and drag to lay new paths, then add more rides. Tap any guest to see what they need.', done: p => p.rides.filter(b => b.connected).length >= 3 },
   ];
   // short tips for every other scenario: shown one at a time, "Got it" moves on
   const SCN_TIPS = {
