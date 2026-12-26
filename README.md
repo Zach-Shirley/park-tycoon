@@ -17,7 +17,7 @@ Play: https://zach-shirley.github.io/park-tycoon/
 - Rainy Valley scenario (unlocks after Riverside Fair): it rains about 40% of the time, so covered and water rides carry the park
 - Summer Splash scenario (unlocks after Rainy Valley): June-August heatwaves make guests thirsty and send them to water rides (Splash Pad, Water Slides, River Rapids, Log Flume)
 - Ride panels show what riders thought (loved it, fine, too intense, dull) and how many guests found a ride too intense to try
-- The park earns while you are away at half its usual net rate, for up to 8 hours (and at most one in-game year of profit)
+- The park earns while you are away at half its usual net rate, for up to 8 hours (and at most one in-game year of profit). If you pause and switch tabs, it waits
 - 25 achievements; saves in localStorage (keys start with `park-tycoon:`)
 
 No build step: open `index.html` through any static server.

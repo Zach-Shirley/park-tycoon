@@ -880,6 +880,7 @@
     keys.add(e.key.toLowerCase());
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => keys.clear()); // keyup is missed after Alt-Tab
   window.addEventListener('resize', () => { R.resize(); measureCover(); clampCam(); });
 
   // ---------- achievements ----------
@@ -1082,12 +1083,13 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); savePark(); }
     else if (hiddenAt && park) {
-      const o = applyOffline((Date.now() - hiddenAt) / 1000);
+      const o = paused ? null : applyOffline((Date.now() - hiddenAt) / 1000);
       hiddenAt = 0;
       if (o) showOffline(o);
     }
   });
-  window.addEventListener('pagehide', savePark);
+  // already saved when it was hidden; saving again would reset the time away
+  window.addEventListener('pagehide', () => { if (!document.hidden) savePark(); });
 
   // ---------- boot ----------
   R.resize();
