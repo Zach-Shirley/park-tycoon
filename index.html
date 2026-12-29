@@ -44,11 +44,18 @@
     <button data-tool="bulldoze"><i>🚜</i><span>Remove</span></button>
   </nav>
   <div id="toasts"></div>
+  <div id="ride" class="hidden">
+    <canvas id="rideView"></canvas>
+    <div id="rideStats"><b id="rideSpeed">0</b><span>mph</span><b id="rideHigh">0</b><span>ft up</span></div>
+    <button id="rideOff" class="hb" title="Get off (Esc)" aria-label="Get off">✕</button>
+    <div id="rideEnd" class="hidden"></div>
+  </div>
   <div id="modal" class="hidden"><div class="card" id="modalCard"></div></div>
 </div>
 <script src="js/data.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/render.js"></script>
+<script src="js/ride.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/main.js"></script>
 </body>

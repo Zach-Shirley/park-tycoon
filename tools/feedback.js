@@ -20,7 +20,8 @@ const url = process.argv[2] || 'http://127.0.0.1:5397/';
   const ghost = await p.evaluate(() => document.querySelector('canvas') && true);
   await p.screenshot({ path: 'shots/feedback-blocked.png' });
   // litter bin tapped on grass
-  await p.tap('#toolchip button'); await p.waitForTimeout(100);
+  await p.tap('#toolchip button', { timeout: 800 }).catch(() => {}); // placing a ride already ends the tool
+  await p.waitForTimeout(100);
   await p.tap('#toolbar [data-tool=amenities]').catch(() => p.tap('#toolbar [data-tool=facilities]')); await p.waitForTimeout(200);
   await p.locator('.card-item[data-type=bin]').scrollIntoViewIfNeeded();
   await p.tap('.card-item[data-type=bin]'); await p.waitForTimeout(200);

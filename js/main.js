@@ -153,6 +153,7 @@
     showModal(`<h1>Park Tycoon</h1>
       <p>Lay paths, build rides and stalls, hire staff and keep the crowds smiling.</p>
       <button class="bigplay" data-act="play">${last && load('save:' + last, null) ? '▶ Continue ' + esc(SCENARIOS.find(s => s.id === last).name) : '▶ Play'}</button>
+      <button class="btn samplebtn" data-act="sample">🎢 Ride a sample coaster</button>
       <h2 style="margin-top:14px">Scenarios</h2>${rows}
       <div class="btns" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
         <button class="btn" data-act="achievements">🏆 Achievements ${got}/${ACHIEVEMENTS.length}</button>
@@ -185,6 +186,7 @@
     else if (act === 'restart') { if (confirm('Restart this scenario? Your progress in it will be lost.')) { localStorage.removeItem(PFX + 'save:' + id); startPark(id, true); } }
     else if (act === 'retry') { localStorage.removeItem(PFX + 'save:' + id); startPark(id, true); }
     else if (act === 'title') { savePark(); showTitle(); }
+    else if (act === 'sample') { const s = PT_RIDE.samplePark(Park); if (s) startRide(s.park, s.b, true); }
     else if (act === 'achievements') showAchievements();
     else if (act === 'lockedScn') toast('Finish the previous scenario to unlock this one.');
   });
@@ -508,6 +510,7 @@
       case 'trkHelp': { const b2 = panel.ref; trkHelp = !(trkHelp === null ? !b2.track.length : trkHelp); break; }
       case 'trkUndo': res = p.undoTrack(b); if (res === 'ok') { A.play('remove'); res = null; } else { toast('Nothing to remove.'); res = null; } break;
       case 'trkAuto': res = p.autoFinish(b); if (res === 'blocked') { A.play('error'); toast("Can't find a clear way back. Undo a few pieces or clear space, and come down to the ground first if you're high up."); res = null; } else if (res === 'ok') trackResult(b, 'ok'); break;
+      case 'rideIt': startRide(p, b); return;
       case 'trkEdit': if (confirm('Edit the track? The coaster closes until you finish the loop again.')) { p.undoTrack(b); } break;
       case 'repair': res = p.callRepair(b); break;
       case 'refurb': res = p.refurbish(b); if (res === 'ok') { A.play('buy'); toast(`${DEFS[b.type].name} refurbished: good as new.`, 'good'); } break;
@@ -570,7 +573,7 @@
       h += `<div class="btns"><button class="btn gold" data-act="trkAuto" ${plan ? '' : 'disabled'}>Finish the loop ${plan ? money(plan.cost) + ' (' + plan.plan.length + ' pieces)' : '(no clear way back)'}</button></div>`;
     } else {
       h += `<div class="muted">🎢 ${d.pieces} pieces · top height ${d.maxH} · biggest drop ${d.maxDrop} · ${d.crests} hill${d.crests === 1 ? '' : 's'} · ${d.turns} turns${d.loops ? ' · ' + d.loops + ' loop' + (d.loops > 1 ? 's' : '') : ''}${d.tunnels ? ' · ' + d.tunnels + ' tunnel' : ''} · ${d.cyc}s ride</div>`;
-      h += `<div class="btns"><button class="btn" data-act="trkEdit">Edit track</button></div>`;
+      h += `<div class="btns"><button class="btn pri rideit" data-act="rideIt">🎢 Ride it</button><button class="btn" data-act="trkEdit">Edit track</button></div>`;
     }
     return h;
   }
@@ -581,7 +584,7 @@
       const e = p.trackEnd(b);
       if (window.innerWidth < 640) revealAbovePanel(e.x + 0.5, e.y + 0.5);
       else { const [sx, sy] = R.worldToScreen(e.x + 0.5, e.y + 0.5); if (sx < 60 || sy < 60 || sx > R.vw - 380 || sy > R.vh - 90) { R.cam.x = e.x + 0.5 + 4; R.cam.y = e.y + 0.5; clampCam(); } }
-      if (b.done) { p.rebuildNetwork(); toast(b.connected ? `Loop complete! Excitement ${b.cdef.exc.toFixed(1)}. The coaster is open.` : 'Loop complete! Now connect the station to a path.', 'good', 3500); }
+      if (b.done) { p.rebuildNetwork(); toast(b.connected ? `Loop complete! Excitement ${b.cdef.exc.toFixed(1)}. Now ride it yourself: tap 🎢 Ride it.` : 'Loop complete! Now connect the station to a path.', 'good', 3500); }
     } else if (res === 'blocked') { A.play('error'); toast("Track can't go there: it needs clear, owned ground (no paths, rides or trees)."); }
     else if (res === 'high') { A.play('error'); toast('That is as high as track goes.'); }
     else if (res === 'low') { A.play('error'); toast('Already at ground level.'); }
@@ -863,6 +866,7 @@
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
   const keys = new Set();
   window.addEventListener('keydown', (e) => {
+    if (riding) { if (e.key === 'Escape') endRide(); return; }
     if (!park || !$('#modal').classList.contains('hidden')) return;
     const tb = panel && panel.kind === 'building' && panel.ref.tt && !panel.ref.done ? panel.ref : null;
     if (tb) {
@@ -881,7 +885,7 @@
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   window.addEventListener('blur', () => keys.clear()); // keyup is missed after Alt-Tab
-  window.addEventListener('resize', () => { R.resize(); measureCover(); clampCam(); });
+  window.addEventListener('resize', () => { R.resize(); measureCover(); clampCam(); if (riding) riding.view.resize(); });
 
   // ---------- achievements ----------
   function unlockAch(id) {
@@ -889,8 +893,16 @@
     meta.ach[id] = Date.now(); saveMeta();
     const a = ACHIEVEMENTS.find(x => x.id === id);
     if (!a) return;
+    achQueue.push(a);
+    if (achQueue.length === 1) showAch();
+  }
+  // one award at a time, so several at once don't cover the park
+  const achQueue = [];
+  function showAch() {
+    const a = achQueue[0]; if (!a) return;
     A.play('ach');
-    toast(`🏆 <b>${esc(a.name)}</b> — ${esc(a.desc)}`, 'tach', 4000);
+    toast(`🏆 <b>${esc(a.name)}</b> — ${esc(a.desc)}`, 'tach', 2600, 'ach');
+    setTimeout(() => { achQueue.shift(); showAch(); }, 2700);
   }
   function checkAch() {
     const p = park; if (!p) return;
@@ -1046,6 +1058,49 @@
       <button class="btn" data-act="title">Scenarios</button>`);
   }
 
+  // ---------- riding your own coaster ----------
+  // The park stands still while you ride, so a ride never costs you anything.
+  let riding = null;
+  function startRide(p, b, sample) {
+    if (!b || !b.tt || !b.done) return;
+    clearToasts('ach');
+    if (!sample) savePark();
+    const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('#ride').classList.remove('hidden'); $('#rideEnd').classList.add('hidden');
+    riding = { view: new PT_RIDE.Rider(p, b, $('#rideView'), !sample && meta.night !== false ? R.darkness(p) : 0, calm), p, b, sample, over: false };
+    A.play('click');
+  }
+  function endRide() {
+    if (!riding) return;
+    const s = riding.sample;
+    riding = null;
+    $('#ride').classList.add('hidden');
+    if (!s) { updateHud(); if (panel) renderPanel(); }
+  }
+  function rideFrame(dt, now) {
+    const r = riding;
+    if (r.over) return;
+    const on = r.view.frame(dt, now);
+    $('#rideSpeed').textContent = Math.round(r.view.speed * PT_RIDE.MPH);
+    $('#rideHigh').textContent = Math.round(r.view.height * PT_RIDE.FEET);
+    if (on) return;
+    r.over = true;
+    const d = r.b.cdef, L = r.view.line;
+    $('#rideEnd').innerHTML = `<h2>What a ride!</h2>
+      <div class="rs"><div><b>${d.exc.toFixed(1)}</b><span>excitement</span></div><div><b>${Math.round(L.top * PT_RIDE.MPH)}</b><span>top mph</span></div><div><b>${Math.round(L.drop * PT_RIDE.FEET)}</b><span>ft drop</span></div></div>
+      <button class="btn pri ridebig" data-ride="again">🎢 Ride again</button>
+      ${r.sample ? '<p>Build one like this in the sandbox: buy <b>Custom Coaster</b> in 🔬 Research, then lay the track.</p><button class="btn pri" data-ride="sandbox">Build my own</button> <button class="btn" data-ride="off">Back</button>' : '<button class="btn" data-ride="off">Back to the park</button>'}`;
+    $('#rideEnd').classList.remove('hidden');
+  }
+  $('#rideOff').onclick = () => { A.play('click'); endRide(); };
+  $('#rideEnd').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-ride]'); if (!t || !riding) return;
+    const k = t.dataset.ride, r = riding;
+    A.play('click');
+    if (k === 'again') startRide(r.p, r.b, r.sample);
+    else { endRide(); if (k === 'sandbox') showScnMenu('sandbox'); }
+  });
+
   // ---------- main loop ----------
   let lastT = performance.now();
   let fpsAcc = 0, fpsN = 0;
@@ -1055,6 +1110,7 @@
     let dt = (now - lastT) / 1000; lastT = now;
     fpsAcc += dt * 1000; fpsN++; if (fpsN > 120) { fpsAcc /= 2; fpsN /= 2; }
     dt = Math.min(dt, 0.25);
+    if (riding) { rideFrame(Math.min(dt, 0.06), now); return; }
     if (!park) return;
     if (!paused && !holdClock && $('#modal').classList.contains('hidden')) {
       let simDt = dt * speed;

@@ -1154,5 +1154,5 @@
     }
   }
 
-  root.PT_RENDER = { Renderer, THOUGHT_EMOJI, emojiSprite, drawGuest, T };
+  root.PT_RENDER = { Renderer, THOUGHT_EMOJI, STALL_ICON, emojiSprite, drawGuest, T };
 })(this);
